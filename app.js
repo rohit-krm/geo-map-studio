@@ -18,11 +18,47 @@ let isPlaying = false;
 let isRecording = false;
 let animFrameId = null;
 
-// Cinema-Grade Smooth Camera State
+// Snappy Move-and-Stop Camera State
 let cam = {
   scale: 1, x: 0, y: 0,
-  targetScale: 1, targetX: 0, targetY: 0
+  startScale: 1, startX: 0, startY: 0,
+  targetScale: 1, targetX: 0, targetY: 0,
+  moveStartTime: 0,
+  moveDuration: 220 // 220ms crisp move, then dead-stop hold!
 };
+
+function easeOutCubic(t) {
+  return 1 - Math.pow(1 - t, 3);
+}
+
+function setCameraTarget(tScale, tX, tY, duration = 220) {
+  if (
+    Math.abs(cam.targetScale - tScale) < 0.001 &&
+    Math.abs(cam.targetX - tX) < 0.5 &&
+    Math.abs(cam.targetY - tY) < 0.5
+  ) {
+    return;
+  }
+  cam.startScale = cam.scale;
+  cam.startX = cam.x;
+  cam.startY = cam.y;
+  cam.targetScale = tScale;
+  cam.targetX = tX;
+  cam.targetY = tY;
+  cam.moveStartTime = performance.now();
+  cam.moveDuration = duration;
+}
+
+function updateCamera() {
+  const now = performance.now();
+  const elapsed = now - cam.moveStartTime;
+  const rawT = cam.moveDuration > 0 ? Math.min(1, elapsed / cam.moveDuration) : 1;
+  const t = easeOutCubic(rawT);
+
+  cam.scale = cam.startScale + (cam.targetScale - cam.startScale) * t;
+  cam.x = cam.startX + (cam.targetX - cam.startX) * t;
+  cam.y = cam.startY + (cam.targetY - cam.startY) * t;
+}
 
 async function initMap() {
   try {
@@ -98,7 +134,7 @@ function selectState(stateName) {
     uid: `dist-${i}-${Math.random().toString(36).slice(2, 6)}`,
     feature: item.feature,
     origName: item.origName,
-    label: cleanShortLabel(transliterateToHindi(item.origName)),
+    label: transliterateToHindi(item.origName),
     lon: item.lon,
     lat: item.lat,
     color: PALETTE[i % PALETTE.length],
@@ -106,33 +142,27 @@ function selectState(stateName) {
     popProgress: 0
   }));
 
-  // Default to Smooth Nearest-Neighbor Path from West to East (Zero Jumping!)
   sortDistricts('smart-west', false);
 
   activeZoomIndex = -1;
-  cam = { scale: 1, x: 0, y: 0, targetScale: 1, targetX: 0, targetY: 0 };
+  cam = {
+    scale: 1, x: 0, y: 0,
+    startScale: 1, startX: 0, startY: 0,
+    targetScale: 1, targetX: 0, targetY: 0,
+    moveStartTime: 0, moveDuration: 0
+  };
   renderUILists();
   startRenderLoop();
 }
 
-function cleanShortLabel(lbl) {
-  if (/रवि.*दास.*भदोही|भदोही/i.test(lbl)) return 'भदोही';
-  if (/कनसिरम|कासगंज/i.test(lbl)) return 'कासगंज';
-  if (/ज्योतिबा/i.test(lbl)) return 'अमरोहा';
-  if (/महामाया/i.test(lbl)) return 'हाथरस';
-  return lbl;
-}
-
-// Smart Nearest-Neighbor Chain Sort (Walks neighbor-by-neighbor without jumping top-to-bottom)
 function buildNearestNeighborOrder(items, startMode) {
   if (items.length <= 1) return items;
   const pool = [...items];
 
-  // Pick logical starting corner district
   pool.sort((a, b) => {
     if (startMode === 'smart-west') return (a.lon - b.lon) * 2.5 + (b.lat - a.lat);
     if (startMode === 'smart-east') return (b.lon - a.lon) * 2.5 + (b.lat - a.lat);
-    return (b.lat - a.lat) * 2.5 + (a.lon - b.lon); // smart-north
+    return (b.lat - a.lat) * 2.5 + (a.lon - b.lon);
   });
 
   const ordered = [pool.shift()];
@@ -144,10 +174,7 @@ function buildNearestNeighborOrder(items, startMode) {
 
     for (let i = 0; i < pool.length; i++) {
       const cand = pool[i];
-      const dLon = cand.lon - curr.lon;
-      const dLat = cand.lat - curr.lat;
-      // Euclidean distance + slight directional bias so it progresses forward cleanly
-      const dist = Math.hypot(dLon, dLat);
+      const dist = Math.hypot(cand.lon - curr.lon, cand.lat - curr.lat);
       let dirBias = 0;
       if (startMode === 'smart-west') dirBias = -cand.lon * 0.18;
       else if (startMode === 'smart-east') dirBias = cand.lon * 0.18;
@@ -282,7 +309,7 @@ function updateRowUI(d) {
 function revealNext() {
   const nextIdx = stateDistricts.findIndex(d => !d.revealed);
   if (nextIdx === -1) {
-    activeZoomIndex = -1; // Smooth zoom out to full state overview at the end
+    activeZoomIndex = -1;
     return false;
   }
   revealDistrict(nextIdx, true);
@@ -297,7 +324,12 @@ function resetAll() {
     updateRowUI(d);
   });
   activeZoomIndex = -1;
-  cam = { scale: 1, x: 0, y: 0, targetScale: 1, targetX: 0, targetY: 0 };
+  cam = {
+    scale: 1, x: 0, y: 0,
+    startScale: 1, startX: 0, startY: 0,
+    targetScale: 1, targetX: 0, targetY: 0,
+    moveStartTime: 0, moveDuration: 0
+  };
 }
 
 function startAutoPlay(onCompleteCallback = null) {
@@ -306,7 +338,7 @@ function startAutoPlay(onCompleteCallback = null) {
 
   isPlaying = true;
   document.getElementById('playBtn').textContent = '⏸ Pause';
-  const delayMs = Math.max(200, parseFloat(document.getElementById('delayInput').value || 0.7) * 1000);
+  const delayMs = Math.max(250, parseFloat(document.getElementById('delayInput').value || 0.7) * 1000);
   const holdMs = parseInt(document.getElementById('endHoldSelect').value || 2000, 10);
 
   revealNext();
@@ -377,6 +409,7 @@ function drawScene() {
   const camStyle = document.getElementById('camStyleSelect').value;
   const fontScaleVal = document.getElementById('fontScaleSelect').value;
   const userFontMult = fontScaleVal === 'small' ? 0.85 : (fontScaleVal === 'large' ? 1.15 : 1.0);
+  const delaySec = parseFloat(document.getElementById('delayInput').value || 0.7);
 
   // 1. Background
   ctx.fillStyle = theme === 'dark' ? '#0f172a' : (theme === 'cream' ? '#fcf7ec' : '#f8fafc');
@@ -397,49 +430,50 @@ function drawScene() {
   const projection = d3.geoMercator().fitExtent([[padX, padTop], [W - padX, H - padBot]], collection);
   const path = d3.geoPath(projection, ctx);
 
-  // 2. Ultra-Smooth Cluster Camera Glide (Eliminates Jerky Up/Down Jumps!)
-  if (activeZoomIndex >= 0 && stateDistricts[activeZoomIndex] && maxZoom > 1.01) {
-    let focusX = 0;
-    let focusY = 0;
+  // 2. Snappy Move-and-Stop Camera Logic (Light, Fast Glide -> Crisp Lock!)
+  const snappyDuration = Math.min(240, Math.max(120, delaySec * 320)); // Moves in ~0.18s, then holds steady!
 
-    if (camStyle === 'cluster') {
-      // Average position of current + upcoming 2 districts for a silky predictive camera glide
-      let sumX = 0, sumY = 0, count = 0;
-      for (let k = 0; k <= 2; k++) {
-        const cand = stateDistricts[activeZoomIndex + k];
-        if (!cand) continue;
-        const { centroid } = getBestLabelPoint(cand.feature, path);
-        if (!isNaN(centroid[0])) {
-          const weight = k === 0 ? 1.5 : 0.75;
-          sumX += centroid[0] * weight;
-          sumY += centroid[1] * weight;
-          count += weight;
+  if (activeZoomIndex >= 0 && stateDistricts[activeZoomIndex] && maxZoom > 1.01) {
+    const activeDist = stateDistricts[activeZoomIndex];
+    const { centroid } = getBestLabelPoint(activeDist.feature, path);
+
+    if (!isNaN(centroid[0])) {
+      let focusX = centroid[0];
+      let focusY = centroid[1];
+
+      if (camStyle === 'cluster') {
+        // Gentle look-ahead that STILL keeps current district comfortably inside central safe zone
+        const nextDist = stateDistricts[activeZoomIndex + 1];
+        if (nextDist) {
+          const nextPt = getBestLabelPoint(nextDist.feature, path).centroid;
+          if (!isNaN(nextPt[0])) {
+            focusX = centroid[0] * 0.78 + nextPt[0] * 0.22;
+            focusY = centroid[1] * 0.78 + nextPt[1] * 0.22;
+          }
         }
       }
-      focusX = count > 0 ? sumX / count : W / 2;
-      focusY = count > 0 ? sumY / count : H / 2;
-    } else {
-      const { centroid } = getBestLabelPoint(stateDistricts[activeZoomIndex].feature, path);
-      focusX = centroid[0];
-      focusY = centroid[1];
-    }
 
-    if (!isNaN(focusX)) {
-      cam.targetScale = maxZoom;
-      cam.targetX = (W / 2 - focusX) * maxZoom;
-      cam.targetY = (H / 2 - focusY) * maxZoom;
+      const desiredX = (W / 2 - focusX) * maxZoom;
+      const desiredY = (H / 2 - focusY) * maxZoom;
+
+      // Deadzone: if current district is already well within center 38% of screen, stay rock-steady without micro-moves!
+      const screenX = W / 2 + (centroid[0] - W / 2) * cam.targetScale + cam.targetX;
+      const screenY = H / 2 + (centroid[1] - H / 2) * cam.targetScale + cam.targetY;
+      const inSafeCenter =
+        Math.abs(cam.targetScale - maxZoom) < 0.01 &&
+        Math.abs(screenX - W / 2) < W * 0.19 &&
+        Math.abs(screenY - H / 2) < H * 0.19;
+
+      if (!inSafeCenter) {
+        setCameraTarget(maxZoom, desiredX, desiredY, snappyDuration);
+      }
     }
   } else {
-    cam.targetScale = 1;
-    cam.targetX = 0;
-    cam.targetY = 0;
+    // Crisp 420ms zoom-out back to full state overview at end
+    setCameraTarget(1, 0, 0, 420);
   }
 
-  // Silky critically-damped lerp
-  const ease = camStyle === 'cluster' ? 0.042 : 0.065;
-  cam.scale += (cam.targetScale - cam.scale) * ease;
-  cam.x += (cam.targetX - cam.x) * ease;
-  cam.y += (cam.targetY - cam.y) * ease;
+  updateCamera();
 
   ctx.save();
   ctx.translate(W / 2 + cam.x, H / 2 + cam.y);
@@ -461,10 +495,10 @@ function drawScene() {
   const activeDistObj = activeZoomIndex >= 0 ? stateDistricts[activeZoomIndex] : null;
   stateDistricts.forEach(d => {
     if (!d.revealed) return;
-    if (d.popProgress < 1) d.popProgress = Math.min(1, d.popProgress + 0.09);
+    if (d.popProgress < 1) d.popProgress = Math.min(1, d.popProgress + 0.14); // Crisp pop-in
 
     const t = d.popProgress;
-    const scalePop = t < 1 ? (1 + Math.sin(t * Math.PI) * 0.045) : 1;
+    const scalePop = t < 1 ? (1 + Math.sin(t * Math.PI) * 0.05) : 1;
     const { centroid } = getBestLabelPoint(d.feature, path);
 
     ctx.save();
@@ -598,7 +632,7 @@ async function exportVideo() {
     startAutoPlay(() => {
       if (recorder.state !== 'inactive') recorder.stop();
     });
-  }, 800);
+  }, 700);
 }
 
 // Event Listeners
