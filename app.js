@@ -18,46 +18,66 @@ let isPlaying = false;
 let isRecording = false;
 let animFrameId = null;
 
-// Snappy Move-and-Stop Camera State
+// Procedural Satellite/Terrain Pattern Canvas (cached)
+let terrainPattern = null;
+function getTerrainPattern() {
+  if (terrainPattern) return terrainPattern;
+  const off = document.createElement('canvas');
+  off.width = 240;
+  off.height = 240;
+  const octx = off.getContext('2d');
+
+  // Subtle satellite topographic relief texture
+  octx.fillStyle = 'rgba(255,255,255,0.03)';
+  octx.fillRect(0, 0, 240, 240);
+  for (let i = 0; i < 420; i++) {
+    const x = Math.random() * 240;
+    const y = Math.random() * 240;
+    const r = 4 + Math.random() * 18;
+    const grad = octx.createRadialGradient(x, y, 0, x, y, r);
+    grad.addColorStop(0, i % 2 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.12)');
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    octx.fillStyle = grad;
+    octx.beginPath();
+    octx.arc(x, y, r, 0, Math.PI * 2);
+    octx.fill();
+  }
+  // Contour lines
+  octx.strokeStyle = 'rgba(255,255,255,0.07)';
+  octx.lineWidth = 1;
+  for (let c = 20; c < 240; c += 45) {
+    octx.beginPath();
+    octx.moveTo(0, c);
+    octx.bezierCurveTo(80, c - 25, 160, c + 25, 240, c);
+    octx.stroke();
+  }
+  terrainPattern = ctx.createPattern(off, 'repeat');
+  return terrainPattern;
+}
+
+// Spring Physics Camera State (Alive & Organic, Never Mechanical!)
 let cam = {
   scale: 1, x: 0, y: 0,
-  startScale: 1, startX: 0, startY: 0,
-  targetScale: 1, targetX: 0, targetY: 0,
-  moveStartTime: 0,
-  moveDuration: 220 // 220ms crisp move, then dead-stop hold!
+  velScale: 0, velX: 0, velY: 0,
+  targetScale: 1, targetX: 0, targetY: 0
 };
 
-function easeOutCubic(t) {
-  return 1 - Math.pow(1 - t, 3);
-}
+function updateSpringCamera() {
+  // Critically damped spring constants for fast, alive, non-bouncy glide
+  const stiffness = 0.14;
+  const damping = 0.72;
 
-function setCameraTarget(tScale, tX, tY, duration = 220) {
-  if (
-    Math.abs(cam.targetScale - tScale) < 0.001 &&
-    Math.abs(cam.targetX - tX) < 0.5 &&
-    Math.abs(cam.targetY - tY) < 0.5
-  ) {
-    return;
-  }
-  cam.startScale = cam.scale;
-  cam.startX = cam.x;
-  cam.startY = cam.y;
-  cam.targetScale = tScale;
-  cam.targetX = tX;
-  cam.targetY = tY;
-  cam.moveStartTime = performance.now();
-  cam.moveDuration = duration;
-}
+  const fScale = (cam.targetScale - cam.scale) * stiffness;
+  cam.velScale = (cam.velScale + fScale) * damping;
+  cam.scale += cam.velScale;
 
-function updateCamera() {
-  const now = performance.now();
-  const elapsed = now - cam.moveStartTime;
-  const rawT = cam.moveDuration > 0 ? Math.min(1, elapsed / cam.moveDuration) : 1;
-  const t = easeOutCubic(rawT);
+  const fX = (cam.targetX - cam.x) * stiffness;
+  cam.velX = (cam.velX + fX) * damping;
+  cam.x += cam.velX;
 
-  cam.scale = cam.startScale + (cam.targetScale - cam.startScale) * t;
-  cam.x = cam.startX + (cam.targetX - cam.startX) * t;
-  cam.y = cam.startY + (cam.targetY - cam.startY) * t;
+  const fY = (cam.targetY - cam.y) * stiffness;
+  cam.velY = (cam.velY + fY) * damping;
+  cam.y += cam.velY;
 }
 
 async function initMap() {
@@ -139,18 +159,13 @@ function selectState(stateName) {
     lat: item.lat,
     color: PALETTE[i % PALETTE.length],
     revealed: false,
-    popProgress: 0
+    uplift: 0 // 0 = pressed down / flat, 1 = lifted up 3D key-cap!
   }));
 
   sortDistricts('smart-west', false);
 
   activeZoomIndex = -1;
-  cam = {
-    scale: 1, x: 0, y: 0,
-    startScale: 1, startX: 0, startY: 0,
-    targetScale: 1, targetX: 0, targetY: 0,
-    moveStartTime: 0, moveDuration: 0
-  };
+  cam = { scale: 1, x: 0, y: 0, velScale: 0, velX: 0, velY: 0, targetScale: 1, targetX: 0, targetY: 0 };
   renderUILists();
   startRenderLoop();
 }
@@ -166,7 +181,6 @@ function buildNearestNeighborOrder(items, startMode) {
   });
 
   const ordered = [pool.shift()];
-
   while (pool.length > 0) {
     const curr = ordered[ordered.length - 1];
     let bestIdx = 0;
@@ -276,7 +290,7 @@ function toggleDistrict(idx) {
   if (!d) return;
   if (d.revealed) {
     d.revealed = false;
-    d.popProgress = 0;
+    d.uplift = 0;
     activeZoomIndex = -1;
     updateRowUI(d);
   } else {
@@ -288,9 +302,11 @@ function revealDistrict(idx, focusCam = true) {
   const d = stateDistricts[idx];
   if (!d) return;
   d.revealed = true;
-  d.popProgress = 0.01;
   activeZoomIndex = focusCam ? idx : -1;
   updateRowUI(d);
+
+  // Trigger crisp pop sound effect
+  window.soundFX.playDistrictPop(idx);
 
   const chip = document.getElementById(`chip-${d.uid}`);
   if (chip) chip.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
@@ -309,7 +325,9 @@ function updateRowUI(d) {
 function revealNext() {
   const nextIdx = stateDistricts.findIndex(d => !d.revealed);
   if (nextIdx === -1) {
+    // Press down the last active district key-cap and zoom out smoothly with a Whoosh!
     activeZoomIndex = -1;
+    window.soundFX.playWhoosh();
     return false;
   }
   revealDistrict(nextIdx, true);
@@ -318,18 +336,14 @@ function revealNext() {
 
 function resetAll() {
   stopAutoPlay();
+  window.soundFX.stopBGM();
   stateDistricts.forEach(d => {
     d.revealed = false;
-    d.popProgress = 0;
+    d.uplift = 0;
     updateRowUI(d);
   });
   activeZoomIndex = -1;
-  cam = {
-    scale: 1, x: 0, y: 0,
-    startScale: 1, startX: 0, startY: 0,
-    targetScale: 1, targetX: 0, targetY: 0,
-    moveStartTime: 0, moveDuration: 0
-  };
+  cam = { scale: 1, x: 0, y: 0, velScale: 0, velX: 0, velY: 0, targetScale: 1, targetX: 0, targetY: 0 };
 }
 
 function startAutoPlay(onCompleteCallback = null) {
@@ -338,8 +352,9 @@ function startAutoPlay(onCompleteCallback = null) {
 
   isPlaying = true;
   document.getElementById('playBtn').textContent = '⏸ Pause';
-  const delayMs = Math.max(250, parseFloat(document.getElementById('delayInput').value || 0.7) * 1000);
-  const holdMs = parseInt(document.getElementById('endHoldSelect').value || 2000, 10);
+  window.soundFX.startBGM();
+
+  const delayMs = Math.max(250, parseFloat(document.getElementById('delayInput').value || 0.75) * 1000);
 
   revealNext();
 
@@ -347,7 +362,10 @@ function startAutoPlay(onCompleteCallback = null) {
     const hasMore = revealNext();
     if (!hasMore) {
       stopAutoPlay();
-      if (onCompleteCallback) setTimeout(onCompleteCallback, holdMs);
+      setTimeout(() => {
+        window.soundFX.stopBGM();
+        if (onCompleteCallback) onCompleteCallback();
+      }, 2000);
     }
   }, delayMs);
 }
@@ -401,18 +419,28 @@ function getWrappedLines(text, maxWidth) {
   return [words.slice(0, mid).join(' '), words.slice(mid).join(' ')];
 }
 
+// Helper to darken a hex color for 3D key-cap extrusion side
+function shadeColor(hex, percent) {
+  const num = parseInt(hex.replace('#', ''), 16);
+  const amt = Math.round(2.55 * percent);
+  const R = Math.max(0, Math.min(255, (num >> 16) + amt));
+  const G = Math.max(0, Math.min(255, ((num >> 8) & 0x00FF) + amt));
+  const B = Math.max(0, Math.min(255, (num & 0x0000FF) + amt));
+  return `#${(0x1000000 + R * 0x10000 + G * 0x100 + B).toString(16).slice(1)}`;
+}
+
 function drawScene() {
   const W = canvas.width;
   const H = canvas.height;
   const theme = document.getElementById('themeSelect').value;
   const maxZoom = parseFloat(document.getElementById('zoomRange').value || 1.9);
-  const camStyle = document.getElementById('camStyleSelect').value;
+  const upliftEnabled = document.getElementById('upliftSelect').value === 'on';
+  const surfaceMode = document.getElementById('mapSurfaceSelect').value;
   const fontScaleVal = document.getElementById('fontScaleSelect').value;
   const userFontMult = fontScaleVal === 'small' ? 0.85 : (fontScaleVal === 'large' ? 1.15 : 1.0);
-  const delaySec = parseFloat(document.getElementById('delayInput').value || 0.7);
 
   // 1. Background
-  ctx.fillStyle = theme === 'dark' ? '#0f172a' : (theme === 'cream' ? '#fcf7ec' : '#f8fafc');
+  ctx.fillStyle = theme === 'dark' ? '#0b1120' : (theme === 'cream' ? '#fcf7ec' : '#f8fafc');
   ctx.fillRect(0, 0, W, H);
 
   ctx.strokeStyle = theme === 'dark' ? 'rgba(255,255,255,0.035)' : 'rgba(15,23,42,0.045)';
@@ -430,57 +458,60 @@ function drawScene() {
   const projection = d3.geoMercator().fitExtent([[padX, padTop], [W - padX, H - padBot]], collection);
   const path = d3.geoPath(projection, ctx);
 
-  // 2. Snappy Move-and-Stop Camera Logic (Light, Fast Glide -> Crisp Lock!)
-  const snappyDuration = Math.min(240, Math.max(120, delaySec * 320)); // Moves in ~0.18s, then holds steady!
-
+  // 2. Alive Spring Camera Tracking (with Smart Safe-Zone Deadzone)
   if (activeZoomIndex >= 0 && stateDistricts[activeZoomIndex] && maxZoom > 1.01) {
     const activeDist = stateDistricts[activeZoomIndex];
     const { centroid } = getBestLabelPoint(activeDist.feature, path);
 
     if (!isNaN(centroid[0])) {
-      let focusX = centroid[0];
-      let focusY = centroid[1];
+      const desiredX = (W / 2 - centroid[0]) * maxZoom;
+      const desiredY = (H / 2 - centroid[1]) * maxZoom;
 
-      if (camStyle === 'cluster') {
-        // Gentle look-ahead that STILL keeps current district comfortably inside central safe zone
-        const nextDist = stateDistricts[activeZoomIndex + 1];
-        if (nextDist) {
-          const nextPt = getBestLabelPoint(nextDist.feature, path).centroid;
-          if (!isNaN(nextPt[0])) {
-            focusX = centroid[0] * 0.78 + nextPt[0] * 0.22;
-            focusY = centroid[1] * 0.78 + nextPt[1] * 0.22;
-          }
-        }
-      }
-
-      const desiredX = (W / 2 - focusX) * maxZoom;
-      const desiredY = (H / 2 - focusY) * maxZoom;
-
-      // Deadzone: if current district is already well within center 38% of screen, stay rock-steady without micro-moves!
+      // Check if current district is already inside the central safe viewport
       const screenX = W / 2 + (centroid[0] - W / 2) * cam.targetScale + cam.targetX;
       const screenY = H / 2 + (centroid[1] - H / 2) * cam.targetScale + cam.targetY;
-      const inSafeCenter =
+      const inSafeZone =
         Math.abs(cam.targetScale - maxZoom) < 0.01 &&
-        Math.abs(screenX - W / 2) < W * 0.19 &&
-        Math.abs(screenY - H / 2) < H * 0.19;
+        Math.abs(screenX - W / 2) < W * 0.17 &&
+        Math.abs(screenY - H / 2) < H * 0.17;
 
-      if (!inSafeCenter) {
-        setCameraTarget(maxZoom, desiredX, desiredY, snappyDuration);
+      if (!inSafeZone) {
+        cam.targetScale = maxZoom;
+        cam.targetX = desiredX;
+        cam.targetY = desiredY;
       }
     }
   } else {
-    // Crisp 420ms zoom-out back to full state overview at end
-    setCameraTarget(1, 0, 0, 420);
+    cam.targetScale = 1;
+    cam.targetX = 0;
+    cam.targetY = 0;
   }
 
-  updateCamera();
+  updateSpringCamera();
 
   ctx.save();
   ctx.translate(W / 2 + cam.x, H / 2 + cam.y);
   ctx.scale(cam.scale, cam.scale);
+
+  // Optional 2.5D Isometric Tilt Mode
+  if (surfaceMode === '3d-tilt') {
+    ctx.scale(1, 0.86);
+    ctx.transform(1, 0, -0.06, 1, 0, 0);
+  }
   ctx.translate(-W / 2, -H / 2);
 
-  // 3. Base Outline
+  // 3. Base State Drop Shadow (Gives 3D depth)
+  ctx.save();
+  ctx.translate(0, 14 / cam.scale);
+  stateDistricts.forEach(d => {
+    ctx.beginPath();
+    path(d.feature);
+    ctx.fillStyle = theme === 'dark' ? 'rgba(0,0,0,0.55)' : 'rgba(15,23,42,0.18)';
+    ctx.fill();
+  });
+  ctx.restore();
+
+  // 4. Base Unrevealed Outline
   stateDistricts.forEach(d => {
     ctx.beginPath();
     path(d.feature);
@@ -491,35 +522,25 @@ function drawScene() {
     ctx.stroke();
   });
 
-  // 4. Revealed Districts
+  // 5. Update 3D Key-Cap Uplift State (Active lifts UP to 1, previous presses DOWN to 0!)
   const activeDistObj = activeZoomIndex >= 0 ? stateDistricts[activeZoomIndex] : null;
   stateDistricts.forEach(d => {
-    if (!d.revealed) return;
-    if (d.popProgress < 1) d.popProgress = Math.min(1, d.popProgress + 0.14); // Crisp pop-in
-
-    const t = d.popProgress;
-    const scalePop = t < 1 ? (1 + Math.sin(t * Math.PI) * 0.05) : 1;
-    const { centroid } = getBestLabelPoint(d.feature, path);
-
-    ctx.save();
-    if (!isNaN(centroid[0])) {
-      ctx.translate(centroid[0], centroid[1]);
-      ctx.scale(scalePop, scalePop);
-      ctx.translate(-centroid[0], -centroid[1]);
-    }
-
-    ctx.beginPath();
-    path(d.feature);
-    ctx.fillStyle = d.color;
-    ctx.fill();
-
-    ctx.strokeStyle = (activeDistObj === d) ? '#ffffff' : '#0f172a';
-    ctx.lineWidth = ((activeDistObj === d) ? 3.5 : 1.5) / cam.scale;
-    ctx.stroke();
-    ctx.restore();
+    const targetUplift = (upliftEnabled && activeDistObj === d) ? 1 : 0;
+    d.uplift += (targetUplift - d.uplift) * 0.22; // Snappy keyboard key-cap spring!
   });
 
-  // 5. Uniform Clean Typography
+  // 6. Draw Flat/Settled Revealed Districts First
+  stateDistricts.forEach(d => {
+    if (!d.revealed || d === activeDistObj) return;
+    drawSingleDistrict(d, path, surfaceMode, false);
+  });
+
+  // 7. Draw Currently Active Lifted 3D District on Top (So its 3D extrusion & shadow overlap neighbors cleanly!)
+  if (activeDistObj && activeDistObj.revealed) {
+    drawSingleDistrict(activeDistObj, path, surfaceMode, true);
+  }
+
+  // 8. Draw Uniform Clean Labels (With Subtle Lift Offset for Active Key-Cap District)
   const uniformBaseFont = Math.min(W, H) * 0.0175 * userFontMult;
 
   stateDistricts.forEach(d => {
@@ -527,13 +548,16 @@ function drawScene() {
     const { centroid, bounds } = getBestLabelPoint(d.feature, path);
     if (isNaN(centroid[0])) return;
 
-    const polyW = Math.max(16, (bounds[1][0] - bounds[0][0]) * 0.84);
+    const isCurrent = (activeDistObj === d);
+    const liftY = -d.uplift * (18 / cam.scale);
+    const scaleBoost = 1 + d.uplift * 0.14;
+
+    const polyW = Math.max(16, (bounds[1][0] - bounds[0][0]) * 0.85);
     const polyH = Math.max(14, (bounds[1][1] - bounds[0][1]) * 0.80);
     const text = d.label || d.origName;
-    const isCurrent = (activeDistObj === d);
 
-    let fontSize = isCurrent ? uniformBaseFont * 1.12 : uniformBaseFont;
-    ctx.font = `700 ${fontSize}px "Noto Sans Devanagari", Inter, sans-serif`;
+    let fontSize = uniformBaseFont * scaleBoost;
+    ctx.font = `800 ${fontSize}px "Noto Sans Devanagari", Inter, sans-serif`;
 
     const lines = getWrappedLines(text, polyW);
     const maxLineW = Math.max(...lines.map(l => ctx.measureText(l).width));
@@ -545,7 +569,7 @@ function drawScene() {
 
     if (fitRatio < 1) {
       fontSize = Math.max(uniformBaseFont * 0.72, fontSize * fitRatio);
-      ctx.font = `700 ${fontSize}px "Noto Sans Devanagari", Inter, sans-serif`;
+      ctx.font = `800 ${fontSize}px "Noto Sans Devanagari", Inter, sans-serif`;
     }
 
     ctx.textAlign = 'center';
@@ -553,12 +577,12 @@ function drawScene() {
     ctx.lineJoin = 'round';
 
     const lineHeight = fontSize * 1.15;
-    const startY = centroid[1] - ((lines.length - 1) * lineHeight) / 2;
+    const startY = (centroid[1] + liftY) - ((lines.length - 1) * lineHeight) / 2;
 
     lines.forEach((line, i) => {
       const yPos = startY + i * lineHeight;
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
-      ctx.lineWidth = Math.max(2.2, fontSize * 0.24);
+      ctx.lineWidth = Math.max(2.2, fontSize * 0.25);
       ctx.strokeText(line, centroid[0], yPos);
 
       ctx.fillStyle = '#090d16';
@@ -568,10 +592,10 @@ function drawScene() {
 
   ctx.restore();
 
-  // 6. Top & Bottom Fixed Overlays
+  // 9. Top & Bottom Fixed Overlays
   const headerTitle = document.getElementById('stateTitleInput').value || currentState;
   ctx.save();
-  ctx.fillStyle = theme === 'dark' ? 'rgba(15, 23, 42, 0.82)' : 'rgba(248, 250, 252, 0.85)';
+  ctx.fillStyle = theme === 'dark' ? 'rgba(11, 17, 32, 0.84)' : 'rgba(248, 250, 252, 0.86)';
   ctx.fillRect(0, 0, W, H * 0.12);
 
   ctx.font = `800 ${Math.round(W * 0.042)}px "Noto Sans Devanagari", Inter, sans-serif`;
@@ -590,6 +614,62 @@ function drawScene() {
   ctx.restore();
 }
 
+function drawSingleDistrict(d, path, surfaceMode, isActive) {
+  const { centroid } = getBestLabelPoint(d.feature, path);
+  const liftAmount = d.uplift * (18 / cam.scale);
+  const scaleBoost = 1 + d.uplift * 0.08;
+
+  ctx.save();
+  if (!isNaN(centroid[0]) && d.uplift > 0.005) {
+    ctx.translate(centroid[0], centroid[1] - liftAmount);
+    ctx.scale(scaleBoost, scaleBoost);
+    ctx.translate(-centroid[0], -centroid[1]);
+  }
+
+  // 3D Key-Cap Extrusion Base + Drop Shadow when lifted
+  if (d.uplift > 0.02) {
+    // Soft ambient shadow below lifted piece
+    ctx.save();
+    ctx.translate(0, liftAmount * 1.35);
+    ctx.beginPath();
+    path(d.feature);
+    ctx.fillStyle = `rgba(0, 0, 0, ${0.48 * d.uplift})`;
+    ctx.fill();
+    ctx.restore();
+
+    // Solid 3D Extruded Wall (Key-cap side thickness)
+    const steps = 5;
+    const wallColor = shadeColor(d.color, -32);
+    for (let s = steps; s >= 1; s--) {
+      ctx.save();
+      ctx.translate(0, (liftAmount * 0.65 * s) / steps);
+      ctx.beginPath();
+      path(d.feature);
+      ctx.fillStyle = wallColor;
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // Top Face of District
+  ctx.beginPath();
+  path(d.feature);
+  ctx.fillStyle = d.color;
+  ctx.fill();
+
+  // Optional Satellite/Terrain Relief Overlay
+  if (surfaceMode === 'terrain') {
+    ctx.fillStyle = getTerrainPattern();
+    ctx.fill();
+  }
+
+  ctx.strokeStyle = isActive && d.uplift > 0.1 ? '#ffffff' : '#0f172a';
+  ctx.lineWidth = (isActive ? 3.2 : 1.5) / cam.scale;
+  ctx.stroke();
+  ctx.restore();
+}
+
+// Export Video WITH Mixed Audio Track (Pop SFX + Whoosh + Custom BGM!)
 async function exportVideo() {
   if (isRecording || !stateDistricts.length) return;
   resetAll();
@@ -600,15 +680,23 @@ async function exportVideo() {
   exportBtn.disabled = true;
   recBadge.style.display = 'flex';
 
-  const stream = canvas.captureStream(30);
+  const videoStream = canvas.captureStream(30);
+  const audioStream = window.soundFX.getRecordableStream();
+
+  // Combine Video + Audio tracks into single stream
+  const combinedStream = new MediaStream([
+    ...videoStream.getVideoTracks(),
+    ...audioStream.getAudioTracks()
+  ]);
+
   const mimeTypes = [
-    'video/mp4;codecs=avc1',
+    'video/mp4;codecs=avc1,mp4a.40.2',
     'video/mp4',
-    'video/webm;codecs=vp9',
+    'video/webm;codecs=vp9,opus',
     'video/webm'
   ];
   const mimeType = mimeTypes.find(m => MediaRecorder.isTypeSupported(m)) || '';
-  const recorder = new MediaRecorder(stream, mimeType ? { mimeType, videoBitsPerSecond: 8000000 } : {});
+  const recorder = new MediaRecorder(combinedStream, mimeType ? { mimeType, videoBitsPerSecond: 8000000 } : {});
   const chunks = [];
 
   recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
@@ -618,7 +706,7 @@ async function exportVideo() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${currentState.replace(/\s+/g, '_')}_Reel.${ext}`;
+    a.download = `${currentState.replace(/\s+/g, '_')}_3D_Reel.${ext}`;
     a.click();
     URL.revokeObjectURL(url);
 
@@ -632,10 +720,10 @@ async function exportVideo() {
     startAutoPlay(() => {
       if (recorder.state !== 'inactive') recorder.stop();
     });
-  }, 700);
+  }, 650);
 }
 
-// Event Listeners
+// UI Bindings
 document.getElementById('stateSelect').addEventListener('change', (e) => selectState(e.target.value));
 document.getElementById('playBtn').addEventListener('click', () => startAutoPlay());
 document.getElementById('nextBtn').addEventListener('click', () => { stopAutoPlay(); revealNext(); });
@@ -644,6 +732,30 @@ document.getElementById('exportBtn').addEventListener('click', exportVideo);
 
 document.getElementById('zoomRange').addEventListener('input', (e) => {
   document.getElementById('zoomValLabel').textContent = `${parseFloat(e.target.value).toFixed(1)}x`;
+});
+
+document.getElementById('sfxStyleSelect').addEventListener('change', (e) => {
+  const val = e.target.value;
+  if (val === 'off') {
+    window.soundFX.sfxEnabled = false;
+  } else {
+    window.soundFX.sfxEnabled = true;
+    window.soundFX.sfxStyle = val;
+    window.soundFX.playDistrictPop(2); // Instant sound preview
+  }
+});
+
+document.getElementById('bgmUpload').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  document.getElementById('bgmNameLabel').textContent = file.name.slice(0, 16);
+  window.soundFX.loadCustomBGM(file);
+});
+
+document.getElementById('bgmVolRange').addEventListener('input', (e) => {
+  const vol = parseFloat(e.target.value);
+  document.getElementById('bgmVolLabel').textContent = `${Math.round(vol * 100)}%`;
+  window.soundFX.setBGMVolume(vol);
 });
 
 document.querySelectorAll('.sort-btn').forEach(btn => {
