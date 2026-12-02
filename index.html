@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Geo Map Studio — District Reveal & Video Exporter</title>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <script src="https://unpkg.com/topojson-client@3"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@600;700;800&family=Inter:wght@500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --panel: #131a2a;
+      --border: #232d45;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --danger: #ef4444;
+      --success: #10b981;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', 'Noto Sans Devanagari', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Top Header */
+    header {
+      height: 54px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 0 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      z-index: 20;
+    }
+    .brand {
+      font-weight: 700;
+      font-size: 15px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+    }
+    .brand span { color: var(--accent); }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    select, input[type="text"], input[type="number"], button {
+      font-family: inherit;
+      font-size: 13px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #1c253b;
+      color: var(--text);
+      padding: 7px 10px;
+      outline: none;
+    }
+    select:focus, input:focus { border-color: var(--accent); }
+
+    button {
+      cursor: pointer;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: 0.15s;
+      white-space: nowrap;
+    }
+    button:hover { background: #26324f; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button.primary:hover { background: var(--accent-hover); }
+    button.success { background: var(--success); border-color: var(--success); color: #052e16; }
+    button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* Main Workspace */
+    .workspace {
+      flex: 1;
+      display: flex;
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* Canvas Stage */
+    .stage {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+      background: radial-gradient(circle at center, #141c30 0%, #070a12 100%);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .canvas-wrapper {
+      position: relative;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      max-height: 100%;
+      max-width: 100%;
+    }
+
+    canvas {
+      display: block;
+      max-width: 100%;
+      max-height: calc(100dvh - 180px);
+      width: auto;
+      height: auto;
+      background: #f8fafc;
+    }
+
+    /* Sidebar (Desktop) / Drawer (Mobile) */
+    .sidebar {
+      width: 320px;
+      background: var(--panel);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      z-index: 15;
+    }
+
+    .sidebar-section {
+      padding: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .sidebar-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 8px;
+      font-weight: 700;
+    }
+
+    .control-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .control-item {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .control-item label {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    /* District List */
+    .district-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .dist-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: #182034;
+      padding: 6px 8px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+    }
+    .dist-row.revealed { border-color: var(--accent); background: #1d2842; }
+    .dist-color {
+      width: 16px;
+      height: 16px;
+      border-radius: 4px;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+    .dist-row input {
+      flex: 1;
+      padding: 4px 8px;
+      font-size: 13px;
+      background: #0f1524;
+      min-width: 0;
+    }
+    .dist-toggle {
+      padding: 4px 8px;
+      font-size: 11px;
+    }
+
+    /* Bottom Touch Dock (Mobile + Quick Controls) */
+    .bottom-dock {
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      padding: 8px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 20;
+    }
+    .chips-bar {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      scrollbar-width: none;
+    }
+    .chips-bar::-webkit-scrollbar { display: none; }
+    .chip {
+      padding: 6px 12px;
+      border-radius: 20px;
+      background: #1c253b;
+      border: 1px solid var(--border);
+      font-size: 12px;
+      white-space: nowrap;
+      cursor: pointer;
+      user-select: none;
+      transition: 0.15s;
+    }
+    .chip.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+
+    .playback-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .playback-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* Recording Overlay Badge */
+    .rec-badge {
+      position: absolute;
+      top: 16px;
+      left: 16px;
+      background: rgba(239, 68, 68, 0.92);
+      color: #fff;
+      padding: 6px 12px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 700;
+      display: none;
+      align-items: center;
+      gap: 6px;
+      z-index: 30;
+    }
+    .rec-dot {
+      width: 8px;
+      height: 8px;
+      background: #fff;
+      border-radius: 50%;
+      animation: blink 1s infinite;
+    }
+    @keyframes blink { 50% { opacity: 0.2; } }
+
+    /* Mobile Responsive */
+    @media (max-width: 820px) {
+      .sidebar {
+        position: fixed;
+        inset: 54px 0 0 auto;
+        width: 86vw;
+        max-width: 340px;
+        transform: translateX(100%);
+        transition: transform 0.25s ease;
+        box-shadow: -10px 0 30px rgba(0,0,0,0.6);
+      }
+      .sidebar.open { transform: translateX(0); }
+      canvas { max-height: calc(100dvh - 175px); }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="brand">🗺️ <span>GeoMap</span> Studio</div>
+  <div class="header-actions">
+    <select id="stateSelect" title="Select State">
+      <option value="">Loading Map...</option>
+    </select>
+    <button id="toggleDrawerBtn" title="Edit Hindi Names & Settings">⚙️ नाम / सेटिंग</button>
+    <label class="button" style="cursor:pointer; padding:7px 10px; background:#1c253b; border:1px solid var(--border); border-radius:8px; font-size:12px; font-weight:600;">
+      📂 JSON
+      <input type="file" id="jsonUpload" accept=".json,.geojson,.topojson" hidden>
+    </label>
+  </div>
+</header>
+
+<div class="workspace">
+  <div class="stage">
+    <div class="rec-badge" id="recBadge"><div class="rec-dot"></div> वीडियो बन रहा है...</div>
+    <div class="canvas-wrapper">
+      <canvas id="mapCanvas" width="1080" height="1920"></canvas>
+    </div>
+  </div>
+
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-section">
+      <div class="sidebar-title">वीडियो और मैप सेटिंग्स</div>
+      <div class="control-grid">
+        <div class="control-item">
+          <label>फ़्रेम साइज (Ratio)</label>
+          <select id="aspectSelect">
+            <option value="9:16">9:16 (Reels / Shorts)</option>
+            <option value="16:9">16:9 (YouTube HD)</option>
+            <option value="1:1">1:1 (Square Post)</option>
+          </select>
+        </div>
+        <div class="control-item">
+          <label>अगला जिला (Seconds)</label>
+          <input type="number" id="delayInput" value="1.0" min="0.2" max="10" step="0.1">
+        </div>
+        <div class="control-item">
+          <label>स्टेट हेडिंग (हिंदी में लिखें)</label>
+          <input type="text" id="stateTitleInput" placeholder="जैसे: मध्य प्रदेश के जिले">
+        </div>
+        <div class="control-item">
+          <label>बैकग्राउंड थीम</label>
+          <select id="themeSelect">
+            <option value="light">Clean Light (Geo Study)</option>
+            <option value="dark">Dark Slate</option>
+            <option value="cream">Warm Atlas Cream</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="sidebar-section" style="padding-bottom:6px; border-bottom:none;">
+      <div class="sidebar-title" style="display:flex; justify-content:space-between;">
+        <span>जिलों के नाम (हिंदी में एडिट करें)</span>
+        <span id="distCount">0</span>
+      </div>
+    </div>
+    <div class="district-list" id="districtList"></div>
+  </aside>
+</div>
+
+<div class="bottom-dock">
+  <div class="chips-bar" id="chipsBar"></div>
+  <div class="playback-bar">
+    <div class="playback-group">
+      <button id="playBtn" class="primary">▶ Auto Play</button>
+      <button id="nextBtn">⏭ अगला जिला</button>
+      <button id="resetBtn">↺ रीसेट</button>
+    </div>
+    <div class="playback-group">
+      <button id="exportBtn" class="success">🎬 Export Video</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const canvas = document.getElementById('mapCanvas');
+  const ctx = canvas.getContext('2d');
+
+  // Vibrant Geo-Study Color Palette
+  const PALETTE = [
+    '#FF6B6B', '#4ECDC4', '#FFD166', '#6A4C93', '#1982C4',
+    '#8AC926', '#FF9F1C', '#E76F51', '#2A9D8F', '#F4A261',
+    '#B56576', '#52B788', '#48CAE4', '#F72585', '#7209B7',
+    '#3A86FF', '#FB5607', '#FFBE0B', '#06D6A0', '#9B5DE5'
+  ];
+
+  // Common English-to-Hindi Phonetic Transliteration Helper
+  function toHindiApprox(str) {
+    if (!str) return '';
+    const dict = {
+      'uttar pradesh': 'उत्तर प्रदेश', 'madhya pradesh': 'मध्य प्रदेश', 'bihar': 'बिहार',
+      'rajasthan': 'राजस्थान', 'maharashtra': 'महाराष्ट्र', 'gujarat': 'गुजरात',
+      'jaunpur': 'जौनपुर', 'lucknow': 'लखनऊ', 'varanasi': 'वाराणसी', 'prayagraj': 'प्रयागराज',
+      'allahabad': 'प्रयागराज', 'bhopal': 'भोपाल', 'indore': 'इंदौर', 'jabalpur': 'जबलपुर',
+      'gwalior': 'ग्वालियर', 'ujjain': 'उज्जैन', 'sagar': 'सागर', 'rewa': 'रीवा',
+      'satna': 'सतना', 'chhindwara': 'छिंदवाड़ा', 'hoshangabad': 'नर्मदापुरम', 'narmadapuram': 'नर्मदापुरम',
+      'patna': 'पटना', 'gaya': 'गया', 'jaipur': 'जयपुर', 'jodhpur': 'जोधपुर', 'udaipur': 'उदयपुर',
+      'ayodhya': 'अयोध्या', 'faizabad': 'अयोध्या', 'gorakhpur': 'गोरखपुर', 'kanpur': 'कानपुर',
+      'agra': 'आगरा', 'meerut': 'मेरठ', 'ghaziabad': 'गाजियाबाद', 'noida': 'नोएडा',
+      'gautam buddha nagar': 'गौतम बुद्ध नगर', 'azamgarh': 'आजमगढ़', 'sultanpur': 'सुल्तानपुर',
+      'pratapgarh': 'प्रतापगढ़', 'mirzapur': 'मिर्जापुर', 'sonbhadra': 'सोनभद्र', 'ballia': 'बलिया'
+    };
+    const low = str.trim().toLowerCase();
+    if (dict[low]) return dict[low];
+
+    // Basic phonetic fallback so user sees Hindi immediately & can refine
+    let s = low
+      .replace(/ksh/g, 'क्ष').replace(/gya/g, 'ज्ञ').replace(/shr/g, 'श्र')
+      .replace(/bh/g, 'भ').replace(/chh/g, 'छ').replace(/ch/g, 'च').replace(/dh/g, 'ध')
+      .replace(/gh/g, 'घ').replace(/jh/g, 'झ').replace(/kh/g, 'ख').replace(/ph/g, 'फ')
+      .replace(/sh/g, 'श').replace(/th/g, 'थ').replace(/pur/g, 'पुर').replace(/garh/g, 'गढ़')
+      .replace(/bad/g, 'बाद').replace(/ganj/g, 'गंज').replace(/nagar/g, 'नगर');
+    return str; // Keep original if partial, user can edit cleanly in Hindi box
+  }
+
+  let allFeatures = [];
+  let stateGroups = {};
+  let currentState = '';
+  let stateDistricts = []; // { feature, id, origName, label, color, revealed, popProgress }
+  let activeZoomDistrict = null;
+  let playTimer = null;
+  let isPlaying = false;
+  let isRecording = false;
+  let animFrameId = null;
+
+  // Camera state for smooth pan/zoom
+  let cam = { scale: 1, x: 0, y: 0, targetScale: 1, targetX: 0, targetY: 0 };
+
+  // Load default india_districts.json from same folder
+  async function initMap() {
+    try {
+      const res = await fetch('./india_districts.json');
+      if (!res.ok) throw new Error('File not found');
+      const data = await res.json();
+      processGeoData(data);
+    } catch (e) {
+      document.getElementById('stateSelect').innerHTML = '<option value="">📂 ऊपर से JSON चुनें</option>';
+      drawPlaceholder();
+    }
+  }
+
+  function drawPlaceholder() {
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 34px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('ऊपर "📂 JSON" बटन से india_districts.json चुनें', canvas.width / 2, canvas.height / 2);
+  }
+
+  // Handle Manual JSON Upload
+  document.getElementById('jsonUpload').addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const data = JSON.parse(ev.target.result);
+        processGeoData(data);
+      } catch (err) {
+        alert('Invalid JSON file!');
+      }
+    };
+    reader.readAsText(file);
+  });
+
+  function processGeoData(data) {
+    let geojson = data;
+    if (data.type === 'Topology') {
+      const firstKey = Object.keys(data.objects)[0];
+      geojson = topojson.feature(data, data.objects[firstKey]);
+    }
+    allFeatures = geojson.features || [];
+    stateGroups = {};
+
+    allFeatures.forEach((f, idx) => {
+      const p = f.properties || {};
+      const st = p.ST_NM || p.STATE || p.State || p.NAME_1 || 'Unknown';
+      const dist = p.DISTRICT || p.DIST_NAME || p.NAME_2 || p.dtname || `District ${idx + 1}`;
+      if (!stateGroups[st]) stateGroups[st] = [];
+      stateGroups[st].push({ feature: f, origName: dist });
+    });
+
+    const stateSelect = document.getElementById('stateSelect');
+    const states = Object.keys(stateGroups).sort();
+    stateSelect.innerHTML = states.map(s => `<option value="${s}">${s}</option>`).join('');
+
+    // Default to Madhya Pradesh or Uttar Pradesh if present
+    const defaultSt = states.find(s => /madhya pradesh/i.test(s)) || states.find(s => /uttar pradesh/i.test(s)) || states[0];
+    if (defaultSt) {
+      stateSelect.value = defaultSt;
+      selectState(defaultSt);
+    }
+  }
+
+  function selectState(stateName) {
+    stopAutoPlay();
+    currentState = stateName;
+    const list = stateGroups[stateName] || [];
+    document.getElementById('stateTitleInput').value = toHindiApprox(stateName) !== stateName
+      ? `${toHindiApprox(stateName)} के जिले`
+      : stateName;
+
+    stateDistricts = list.map((item, i) => ({
+      id: i,
+      feature: item.feature,
+      origName: item.origName,
+      label: toHindiApprox(item.origName),
+      color: PALETTE[i % PALETTE.length],
+      revealed: false,
+      popProgress: 0
+    }));
+
+    activeZoomDistrict = null;
+    cam = { scale: 1, x: 0, y: 0, targetScale: 1, targetX: 0, targetY: 0 };
+    renderUILists();
+    startRenderLoop();
+  }
+
+  function renderUILists() {
+    const listEl = document.getElementById('districtList');
+    const chipsEl = document.getElementById('chipsBar');
+    document.getElementById('distCount').textContent = `${stateDistricts.length} जिले`;
+
+    listEl.innerHTML = '';
+    chipsEl.innerHTML = '';
+
+    stateDistricts.forEach((d, idx) => {
+      // Sidebar Editable Row
+      const row = document.createElement('div');
+      row.className = `dist-row ${d.revealed ? 'revealed' : ''}`;
+      row.id = `row-${idx}`;
+      row.innerHTML = `
+        <input type="color" class="dist-color" value="${d.color}" title="Change Color">
+        <input type="text" value="${d.label}" placeholder="हिंदी नाम लिखें">
+        <button class="dist-toggle">${d.revealed ? '✓' : '+'}</button>
+      `;
+      row.querySelector('input[type="color"]').addEventListener('input', (e) => {
+        d.color = e.target.value;
+      });
+      row.querySelector('input[type="text"]').addEventListener('input', (e) => {
+        d.label = e.target.value;
+        const chip = document.getElementById(`chip-${idx}`);
+        if (chip) chip.textContent = d.label || d.origName;
+      });
+      row.querySelector('button').addEventListener('click', () => toggleDistrict(idx));
+      listEl.appendChild(row);
+
+      // Bottom Touch Chip
+      const chip = document.createElement('div');
+      chip.className = `chip ${d.revealed ? 'active' : ''}`;
+      chip.id = `chip-${idx}`;
+      chip.textContent = d.label || d.origName;
+      chip.addEventListener('click', () => revealDistrict(idx, true));
+      chipsEl.appendChild(chip);
+    });
+  }
+
+  function toggleDistrict(idx) {
+    const d = stateDistricts[idx];
+    if (d.revealed) {
+      d.revealed = false;
+      d.popProgress = 0;
+      activeZoomDistrict = null;
+      cam.targetScale = 1; cam.targetX = 0; cam.targetY = 0;
+      updateRowUI(idx);
+    } else {
+      revealDistrict(idx, true);
+    }
+  }
+
+  function revealDistrict(idx, focusCam = true) {
+    const d = stateDistricts[idx];
+    if (!d) return;
+    d.revealed = true;
+    d.popProgress = 0.01;
+    activeZoomDistrict = d;
+    updateRowUI(idx);
+
+    const chip = document.getElementById(`chip-${idx}`);
+    if (chip) chip.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+
+    if (focusCam) {
+      // Gentle subtle zoom/pan toward active district
+      cam.targetScale = 1.08;
+    }
+  }
+
+  function updateRowUI(idx) {
+    const d = stateDistricts[idx];
+    const row = document.getElementById(`row-${idx}`);
+    const chip = document.getElementById(`chip-${idx}`);
+    if (row) {
+      row.classList.toggle('revealed', d.revealed);
+      row.querySelector('button').textContent = d.revealed ? '✓' : '+';
+    }
+    if (chip) chip.classList.toggle('active', d.revealed);
+  }
+
+  function revealNext() {
+    const nextIdx = stateDistricts.findIndex(d => !d.revealed);
+    if (nextIdx === -1) {
+      // All revealed -> zoom back to full state view
+      activeZoomDistrict = null;
+      cam.targetScale = 1;
+      cam.targetX = 0;
+      cam.targetY = 0;
+      return false;
+    }
+    revealDistrict(nextIdx, true);
+    return true;
+  }
+
+  function resetAll() {
+    stopAutoPlay();
+    stateDistricts.forEach((d, idx) => {
+      d.revealed = false;
+      d.popProgress = 0;
+      updateRowUI(idx);
+    });
+    activeZoomDistrict = null;
+    cam = { scale: 1, x: 0, y: 0, targetScale: 1, targetX: 0, targetY: 0 };
+  }
+
+  function startAutoPlay(onCompleteCallback = null) {
+    if (isPlaying) { stopAutoPlay(); return; }
+    // If all already revealed, reset first
+    if (stateDistricts.every(d => d.revealed)) resetAll();
+
+    isPlaying = true;
+    document.getElementById('playBtn').textContent = '⏸ Pause';
+    const delayMs = Math.max(200, parseFloat(document.getElementById('delayInput').value || 1) * 1000);
+
+    // Reveal first immediately
+    revealNext();
+
+    playTimer = setInterval(() => {
+      const hasMore = revealNext();
+      if (!hasMore) {
+        stopAutoPlay();
+        if (onCompleteCallback) setTimeout(onCompleteCallback, 1200);
+      }
+    }, delayMs);
+  }
+
+  function stopAutoPlay() {
+    isPlaying = false;
+    clearInterval(playTimer);
+    document.getElementById('playBtn').textContent = '▶ Auto Play';
+  }
+
+  // Canvas Rendering Loop
+  function startRenderLoop() {
+    if (animFrameId) cancelAnimationFrame(animFrameId);
+    function loop() {
+      drawScene();
+      animFrameId = requestAnimationFrame(loop);
+    }
+    loop();
+  }
+
+  function drawScene() {
+    const W = canvas.width;
+    const H = canvas.height;
+    const theme = document.getElementById('themeSelect').value;
+
+    // Background
+    if (theme === 'dark') {
+      ctx.fillStyle = '#0f172a';
+    } else if (theme === 'cream') {
+      ctx.fillStyle = '#fdf8ee';
+    } else {
+      ctx.fillStyle = '#f8fafc';
+    }
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle Grid Lines for Atlas Look
+    ctx.strokeStyle = theme === 'dark' ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.05)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x < W; x += 80) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+    for (let y = 0; y < H; y += 80) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+
+    if (!stateDistricts.length) return;
+
+    const collection = { type: 'FeatureCollection', features: stateDistricts.map(d => d.feature) };
+    const padX = W * 0.08;
+    const padTop = H * 0.16;
+    const padBot = H * 0.10;
+
+    const projection = d3.geoMercator().fitExtent([[padX, padTop], [W - padX, H - padBot]], collection);
+    const path = d3.geoPath(projection, ctx);
+
+    // Compute camera target center if activeZoomDistrict is set
+    if (activeZoomDistrict) {
+      const c = path.centroid(activeZoomDistrict.feature);
+      if (!isNaN(c[0])) {
+        cam.targetX = (W / 2 - c[0]) * 0.14;
+        cam.targetY = (H / 2 - c[1]) * 0.14;
+      }
+    } else {
+      cam.targetX = 0;
+      cam.targetY = 0;
+    }
+
+    // Smooth lerp camera
+    cam.scale += (cam.targetScale - cam.scale) * 0.08;
+    cam.x += (cam.targetX - cam.x) * 0.08;
+    cam.y += (cam.targetY - cam.y) * 0.08;
+
+    ctx.save();
+    ctx.translate(W / 2 + cam.x, H / 2 + cam.y);
+    ctx.scale(cam.scale, cam.scale);
+    ctx.translate(-W / 2, -H / 2);
+
+    // 1. Draw Base Unrevealed Districts
+    stateDistricts.forEach(d => {
+      ctx.beginPath();
+      path(d.feature);
+      ctx.fillStyle = theme === 'dark' ? '#1e293b' : '#e2e8f0';
+      ctx.fill();
+      ctx.strokeStyle = theme === 'dark' ? '#334155' : '#94a3b8';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    });
+
+    // 2. Draw Revealed Districts with Pop Animation
+    stateDistricts.forEach(d => {
+      if (!d.revealed) return;
+      if (d.popProgress < 1) d.popProgress = Math.min(1, d.popProgress + 0.09);
+
+      // Elastic ease-out
+      const t = d.popProgress;
+      const scalePop = t < 1 ? (1 + Math.sin(t * Math.PI) * 0.06) : 1;
+      const centroid = path.centroid(d.feature);
+
+      ctx.save();
+      if (!isNaN(centroid[0])) {
+        ctx.translate(centroid[0], centroid[1]);
+        ctx.scale(scalePop, scalePop);
+        ctx.translate(-centroid[0], -centroid[1]);
+      }
+
+      ctx.beginPath();
+      path(d.feature);
+      ctx.fillStyle = d.color;
+      ctx.fill();
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = (activeZoomDistrict === d) ? 3.5 : 2;
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    // 3. Draw Clean Labels on Top of All Polygons
+    stateDistricts.forEach(d => {
+      if (!d.revealed) return;
+      const centroid = path.centroid(d.feature);
+      if (isNaN(centroid[0])) return;
+
+      const isCurrent = (activeZoomDistrict === d);
+      const fontSize = isCurrent ? Math.round(W * 0.028) : Math.round(W * 0.021);
+      ctx.font = `800 ${fontSize}px "Noto Sans Devanagari", Inter, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      const text = d.label || d.origName;
+      // White Halo Stroke for crystal clear readability
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+      ctx.lineWidth = isCurrent ? 7 : 5;
+      ctx.strokeText(text, centroid[0], centroid[1]);
+
+      ctx.fillStyle = '#090d16';
+      ctx.fillText(text, centroid[0], centroid[1]);
+    });
+
+    ctx.restore();
+
+    // 4. Top Title Banner (Outside Camera Zoom)
+    const headerTitle = document.getElementById('stateTitleInput').value || currentState;
+    ctx.save();
+    ctx.font = `800 ${Math.round(W * 0.044)}px "Noto Sans Devanagari", Inter, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = theme === 'dark' ? '#f8fafc' : '#0f172a';
+    ctx.fillText(headerTitle, W / 2, H * 0.085);
+
+    // Accent underline
+    ctx.fillStyle = '#3b82f6';
+    ctx.fillRect(W / 2 - 70, H * 0.105, 140, 6);
+    ctx.restore();
+  }
+
+  // Export Video (MP4 / WebM via Canvas CaptureStream)
+  async function exportVideo() {
+    if (isRecording || !stateDistricts.length) return;
+    resetAll();
+    isRecording = true;
+
+    const exportBtn = document.getElementById('exportBtn');
+    const recBadge = document.getElementById('recBadge');
+    exportBtn.disabled = true;
+    recBadge.style.display = 'flex';
+
+    const stream = canvas.captureStream(30); // 30 FPS smooth capture
+    const mimeTypes = [
+      'video/mp4;codecs=avc1',
+      'video/mp4',
+      'video/webm;codecs=vp9',
+      'video/webm'
+    ];
+    const mimeType = mimeTypes.find(m => MediaRecorder.isTypeSupported(m)) || '';
+    const recorder = new MediaRecorder(stream, mimeType ? { mimeType, videoBitsPerSecond: 6000000 } : {});
+    const chunks = [];
+
+    recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+    recorder.onstop = () => {
+      const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
+      const blob = new Blob(chunks, { type: mimeType || 'video/webm' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${currentState.replace(/\s+/g, '_')}_districts.${ext}`;
+      a.click();
+      URL.revokeObjectURL(url);
+
+      isRecording = false;
+      exportBtn.disabled = false;
+      recBadge.style.display = 'none';
+    };
+
+    recorder.start();
+    // Wait 600ms showing empty state outline before starting pop-ups
+    setTimeout(() => {
+      startAutoPlay(() => {
+        if (recorder.state !== 'inactive') recorder.stop();
+      });
+    }, 600);
+  }
+
+  // Event Listeners
+  document.getElementById('stateSelect').addEventListener('change', (e) => selectState(e.target.value));
+  document.getElementById('playBtn').addEventListener('click', () => startAutoPlay());
+  document.getElementById('nextBtn').addEventListener('click', () => { stopAutoPlay(); revealNext(); });
+  document.getElementById('resetBtn').addEventListener('click', resetAll);
+  document.getElementById('exportBtn').addEventListener('click', exportVideo);
+
+  document.getElementById('aspectSelect').addEventListener('change', (e) => {
+    const val = e.target.value;
+    if (val === '9:16') { canvas.width = 1080; canvas.height = 1920; }
+    else if (val === '16:9') { canvas.width = 1920; canvas.height = 1080; }
+    else { canvas.width = 1080; canvas.height = 1080; }
+  });
+
+  document.getElementById('toggleDrawerBtn').addEventListener('click', () => {
+    document.getElementById('sidebar').classList.toggle('open');
+  });
+
+  initMap();
+</script>
+</body>
+</html>
