@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Geo Map Studio v4 — Cinema Reels Animator</title>
+  <title>Geo Map Studio v5 — 3D & Audio Reels Animator</title>
   <script src="https://d3js.org/d3.v7.min.js"></script>
   <script src="https://unpkg.com/topojson-client@3"></script>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@600;700;800&family=Inter:wght@500;600;700&display=swap" rel="stylesheet">
@@ -27,7 +27,7 @@
 
 <div class="workspace">
   <div class="stage">
-    <div class="rec-badge" id="recBadge"><div class="rec-dot"></div> वीडियो रिकॉर्ड हो रहा है...</div>
+    <div class="rec-badge" id="recBadge"><div class="rec-dot"></div> वीडियो + ऑडियो रिकॉर्ड हो रहा है...</div>
     <div class="canvas-wrapper">
       <canvas id="mapCanvas" width="1080" height="1920"></canvas>
     </div>
@@ -35,7 +35,7 @@
 
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-section">
-      <div class="sidebar-title">रील और मोशन सेटिंग्स</div>
+      <div class="sidebar-title">3D एनिमेशन और विजुअल स्टाइल</div>
       <div class="control-grid">
         <div class="control-item">
           <label>फ़्रेम साइज (Ratio)</label>
@@ -47,8 +47,25 @@
         </div>
         <div class="control-item">
           <label>स्पीड (Seconds / जिला)</label>
-          <input type="number" id="delayInput" value="0.7" min="0.2" max="8" step="0.1">
+          <input type="number" id="delayInput" value="0.75" min="0.25" max="8" step="0.05">
         </div>
+
+        <div class="control-item">
+          <label>3D कीबोर्ड पॉप (Uplift)</label>
+          <select id="upliftSelect">
+            <option value="on" selected>ON (उभरकर नीचे बैठेगा)</option>
+            <option value="off">OFF (सामान्य 2D)</option>
+          </select>
+        </div>
+        <div class="control-item">
+          <label>मैप व्यू / टेक्स्चर</label>
+          <select id="mapSurfaceSelect">
+            <option value="flat" selected>Clean Vector (Default)</option>
+            <option value="3d-tilt">2.5D Isometric Tilt</option>
+            <option value="terrain">Satellite / Terrain Relief</option>
+          </select>
+        </div>
+
         <div class="control-item full-span">
           <label style="display:flex; justify-content:space-between;">
             <span>कैमरा ज़ूम लिमिट (Zoom Power)</span>
@@ -56,13 +73,7 @@
           </label>
           <input type="range" id="zoomRange" min="1.0" max="3.2" step="0.1" value="1.9">
         </div>
-        <div class="control-item">
-          <label>कैमरा मोशन स्टाइल</label>
-          <select id="camStyleSelect">
-            <option value="cluster" selected>Ultra Smooth (Cluster Glide)</option>
-            <option value="direct">Direct District Focus</option>
-          </select>
-        </div>
+
         <div class="control-item">
           <label>बैकग्राउंड थीम</label>
           <select id="themeSelect">
@@ -79,14 +90,6 @@
             <option value="large">Bold (1.15x)</option>
           </select>
         </div>
-        <div class="control-item">
-          <label>अंत में पूरा नक्शा (Hold)</label>
-          <select id="endHoldSelect">
-            <option value="2000" selected>2.0 Seconds</option>
-            <option value="3000">3.0 Seconds</option>
-            <option value="1000">1.0 Second</option>
-          </select>
-        </div>
         <div class="control-item full-span">
           <label>मुख्य शीर्षक (हिंदी हेडिंग)</label>
           <input type="text" id="stateTitleInput" placeholder="जैसे: उत्तर प्रदेश के जिले">
@@ -95,7 +98,36 @@
     </div>
 
     <div class="sidebar-section">
-      <div class="sidebar-title">स्मार्ट क्रम (बिना उछले पास-पास चलें)</div>
+      <div class="sidebar-title">🔊 साउंड इफेक्ट्स और म्यूजिक (Auto Export)</div>
+      <div class="control-grid">
+        <div class="control-item">
+          <label>पॉप साउंड (SFX)</label>
+          <select id="sfxStyleSelect">
+            <option value="pop" selected>Bubble Pop + Whoosh</option>
+            <option value="blip">Musical Chime (टोन)</option>
+            <option value="typewriter">Key Click (कीबोर्ड)</option>
+            <option value="off">Mute (साउंड बंद)</option>
+          </select>
+        </div>
+        <div class="control-item">
+          <label>कस्टम म्यूजिक (.mp3)</label>
+          <label class="file-btn" style="padding:5px 8px; font-size:12px; width:100%;">
+            🎵 <span id="bgmNameLabel">BGM चुनें (Optional)</span>
+            <input type="file" id="bgmUpload" accept="audio/*" hidden>
+          </label>
+        </div>
+        <div class="control-item full-span">
+          <label style="display:flex; justify-content:space-between;">
+            <span>बैकग्राउंड म्यूजिक वॉल्यूम</span>
+            <strong id="bgmVolLabel" style="color:#60a5fa;">35%</strong>
+          </label>
+          <input type="range" id="bgmVolRange" min="0" max="1" step="0.05" value="0.35">
+        </div>
+      </div>
+    </div>
+
+    <div class="sidebar-section">
+      <div class="sidebar-title">स्मार्ट क्रम (पास-पास चलें)</div>
       <div class="sort-bar">
         <button class="sort-btn primary" data-sort="smart-west" style="grid-column: span 2;">🧭 पास-पास (पश्चिम से पूर्व Smooth Path)</button>
         <button class="sort-btn" data-sort="smart-north">🧭 पास-पास (उत्तर से दक्षिण)</button>
@@ -103,7 +135,6 @@
         <button class="sort-btn" data-sort="west-east">⬅️ सीधी रेखा (W → E)</button>
         <button class="sort-btn" data-sort="alpha">🔤 A-Z क्रम</button>
       </div>
-      <div class="hint-text">💡 खास जिलों को अंत में दिखाने के लिए नीचे <b>☰</b> पकड़कर खींचें या <b>↑ ↓</b> दबाएं।</div>
     </div>
 
     <div class="list-header">
@@ -129,6 +160,7 @@
 </div>
 
 <script src="hindi-dict.js"></script>
+<script src="audio-fx.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
