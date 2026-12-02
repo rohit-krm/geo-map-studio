@@ -18,7 +18,7 @@ let isPlaying = false;
 let isRecording = false;
 let animFrameId = null;
 
-// Cinema-Grade Smooth Camera State (No Shake)
+// Cinema-Grade Smooth Camera State
 let cam = {
   scale: 1, x: 0, y: 0,
   targetScale: 1, targetX: 0, targetY: 0
@@ -107,7 +107,6 @@ function selectState(stateName) {
     popProgress: 0
   }));
 
-  // Default Sort: West to East for natural Reel flow
   sortDistricts('west-east', false);
 
   activeZoomDistrict = null;
@@ -116,7 +115,6 @@ function selectState(stateName) {
   startRenderLoop();
 }
 
-// Geographical & Custom Sorting
 function sortDistricts(mode, rerender = true) {
   if (mode === 'west-east') {
     stateDistricts.sort((a, b) => a.lon - b.lon);
@@ -127,12 +125,17 @@ function sortDistricts(mode, rerender = true) {
   } else if (mode === 'alpha') {
     stateDistricts.sort((a, b) => a.label.localeCompare(b.label, 'hi'));
   }
-  // Re-assign clean distinct colors in sequence
   stateDistricts.forEach((d, idx) => { d.color = PALETTE[idx % PALETTE.length]; });
   if (rerender) renderUILists();
 }
 
-// Render Sidebar (with Drag & Drop) & Bottom Chips
+function moveDistrict(fromIdx, toIdx) {
+  if (toIdx < 0 || toIdx >= stateDistricts.length || fromIdx === toIdx) return;
+  const [moved] = stateDistricts.splice(fromIdx, 1);
+  stateDistricts.splice(toIdx, 0, moved);
+  renderUILists();
+}
+
 function renderUILists() {
   const listEl = document.getElementById('districtList');
   const chipsEl = document.getElementById('chipsBar');
@@ -145,15 +148,18 @@ function renderUILists() {
     const row = document.createElement('div');
     row.className = `dist-row ${d.revealed ? 'revealed' : ''}`;
     row.draggable = true;
-    row.dataset.index = idx;
     row.id = `row-${d.uid}`;
 
     row.innerHTML = `
-      <span class="drag-handle" title="क्रम बदलने के लिए खींचें">☰</span>
+      <span class="drag-handle" title="खींचकर क्रम बदलें">☰</span>
       <span class="dist-num">${idx + 1}.</span>
       <input type="color" class="dist-color" value="${d.color}" title="रंग बदलें">
       <input type="text" value="${d.label}" placeholder="हिंदी नाम">
-      <button class="dist-toggle">${d.revealed ? '✓' : '+'}</button>
+      <div class="move-btns">
+        <button class="mini-btn up-btn" title="ऊपर ले जाएं">↑</button>
+        <button class="mini-btn down-btn" title="नीचे ले जाएं">↓</button>
+        <button class="mini-btn toggle-btn">${d.revealed ? '✓' : '+'}</button>
+      </div>
     `;
 
     row.querySelector('input[type="color"]').addEventListener('input', (e) => {
@@ -164,7 +170,9 @@ function renderUILists() {
       const chip = document.getElementById(`chip-${d.uid}`);
       if (chip) chip.textContent = `${idx + 1}. ${d.label || d.origName}`;
     });
-    row.querySelector('button').addEventListener('click', () => toggleDistrict(idx));
+    row.querySelector('.up-btn').addEventListener('click', () => moveDistrict(idx, idx - 1));
+    row.querySelector('.down-btn').addEventListener('click', () => moveDistrict(idx, idx + 1));
+    row.querySelector('.toggle-btn').addEventListener('click', () => toggleDistrict(idx));
 
     // Drag & Drop Events
     row.addEventListener('dragstart', (e) => {
@@ -176,12 +184,7 @@ function renderUILists() {
     row.addEventListener('drop', (e) => {
       e.preventDefault();
       const fromIdx = parseInt(e.dataTransfer.getData('text/plain'), 10);
-      const toIdx = idx;
-      if (!isNaN(fromIdx) && fromIdx !== toIdx) {
-        const [moved] = stateDistricts.splice(fromIdx, 1);
-        stateDistricts.splice(toIdx, 0, moved);
-        renderUILists();
-      }
+      if (!isNaN(fromIdx)) moveDistrict(fromIdx, idx);
     });
 
     listEl.appendChild(row);
@@ -226,7 +229,7 @@ function updateRowUI(d) {
   const chip = document.getElementById(`chip-${d.uid}`);
   if (row) {
     row.classList.toggle('revealed', d.revealed);
-    row.querySelector('button').textContent = d.revealed ? '✓' : '+';
+    row.querySelector('.toggle-btn').textContent = d.revealed ? '✓' : '+';
   }
   if (chip) chip.classList.toggle('active', d.revealed);
 }
@@ -234,7 +237,6 @@ function updateRowUI(d) {
 function revealNext() {
   const nextIdx = stateDistricts.findIndex(d => !d.revealed);
   if (nextIdx === -1) {
-    // All revealed: smoothly glide back to full state overview
     activeZoomDistrict = null;
     return false;
   }
@@ -267,8 +269,8 @@ function startAutoPlay(onCompleteCallback = null) {
     const hasMore = revealNext();
     if (!hasMore) {
       stopAutoPlay();
-      // Hold final full map view for 1.6 seconds before finishing export
-      if (onCompleteCallback) setTimeout(onCompleteCallback, 1600);
+      // Hold final full overview for 1.8s at the end of video
+      if (onCompleteCallback) setTimeout(onCompleteCallback, 1800);
     }
   }, delayMs);
 }
@@ -279,7 +281,6 @@ function stopAutoPlay() {
   document.getElementById('playBtn').textContent = '▶ Auto Play';
 }
 
-// Render Loop
 function startRenderLoop() {
   if (animFrameId) cancelAnimationFrame(animFrameId);
   function loop() {
@@ -289,7 +290,6 @@ function startRenderLoop() {
   loop();
 }
 
-// Helper: Visual Pole / Centroid of Largest Polygon (Prevents multi-polygon label drift)
 function getBestLabelPoint(feature, path) {
   if (feature.geometry.type === 'MultiPolygon') {
     let bestPoly = null;
@@ -312,17 +312,31 @@ function getBestLabelPoint(feature, path) {
   };
 }
 
+// Wrap multi-word long district names onto 2 clean lines so they stay inside boundaries
+function getWrappedLines(text, maxWidth) {
+  const words = text.trim().split(/\s+/);
+  if (words.length <= 1 || ctx.measureText(text).width <= maxWidth) {
+    return [text];
+  }
+  if (words.length === 2) {
+    return [words[0], words[1]];
+  }
+  const mid = Math.ceil(words.length / 2);
+  return [words.slice(0, mid).join(' '), words.slice(mid).join(' ')];
+}
+
 function drawScene() {
   const W = canvas.width;
   const H = canvas.height;
   const theme = document.getElementById('themeSelect').value;
-  const zoomMode = document.getElementById('zoomModeSelect').value;
+  const maxZoom = parseFloat(document.getElementById('zoomRange').value || 2.2);
+  const fontScaleVal = document.getElementById('fontScaleSelect').value;
+  const userFontMult = fontScaleVal === 'small' ? 0.85 : (fontScaleVal === 'large' ? 1.15 : 1.0);
 
-  // 1. Clean Background
+  // 1. Background
   ctx.fillStyle = theme === 'dark' ? '#0f172a' : (theme === 'cream' ? '#fcf7ec' : '#f8fafc');
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle Map Grid
   ctx.strokeStyle = theme === 'dark' ? 'rgba(255,255,255,0.035)' : 'rgba(15,23,42,0.045)';
   ctx.lineWidth = 1;
   for (let x = 0; x < W; x += 90) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
@@ -338,15 +352,14 @@ function drawScene() {
   const projection = d3.geoMercator().fitExtent([[padX, padTop], [W - padX, H - padBot]], collection);
   const path = d3.geoPath(projection, ctx);
 
-  // 2. Cinema-Grade Smooth Camera Glide (Zero Shake)
-  if (activeZoomDistrict && zoomMode !== 'static') {
+  // 2. True Pro Camera Zoom & Follow
+  if (activeZoomDistrict && maxZoom > 1.01) {
     const { centroid } = getBestLabelPoint(activeZoomDistrict.feature, path);
     if (!isNaN(centroid[0])) {
-      const targetZoom = zoomMode === 'smooth' ? 1.42 : 1.22;
-      cam.targetScale = targetZoom;
-      // Gently pan toward active district while keeping surrounding context visible
-      cam.targetX = (W / 2 - centroid[0]) * 0.42;
-      cam.targetY = (H / 2 - centroid[1]) * 0.42;
+      cam.targetScale = maxZoom;
+      // Full centering math: puts active district cleanly in center of viewport at any zoom level
+      cam.targetX = (W / 2 - centroid[0]) * maxZoom;
+      cam.targetY = (H / 2 - centroid[1]) * maxZoom;
     }
   } else {
     cam.targetScale = 1;
@@ -354,8 +367,8 @@ function drawScene() {
     cam.targetY = 0;
   }
 
-  // Ultra-smooth critically damped lerp (prevents jitter/shake)
-  const ease = 0.055;
+  // Smooth Cinema Glide
+  const ease = 0.065;
   cam.scale += (cam.targetScale - cam.scale) * ease;
   cam.x += (cam.targetX - cam.x) * ease;
   cam.y += (cam.targetY - cam.y) * ease;
@@ -365,7 +378,7 @@ function drawScene() {
   ctx.scale(cam.scale, cam.scale);
   ctx.translate(-W / 2, -H / 2);
 
-  // 3. Draw Base Unrevealed Outline
+  // 3. Base Unrevealed Districts
   stateDistricts.forEach(d => {
     ctx.beginPath();
     path(d.feature);
@@ -376,14 +389,13 @@ function drawScene() {
     ctx.stroke();
   });
 
-  // 4. Draw Revealed Colored Districts with Smooth Pop
+  // 4. Revealed Colored Districts
   stateDistricts.forEach(d => {
     if (!d.revealed) return;
-    if (d.popProgress < 1) d.popProgress = Math.min(1, d.popProgress + 0.08);
+    if (d.popProgress < 1) d.popProgress = Math.min(1, d.popProgress + 0.085);
 
     const t = d.popProgress;
-    // Smooth ease-out back curve
-    const scalePop = t < 1 ? (1 + Math.sin(t * Math.PI) * 0.045) : 1;
+    const scalePop = t < 1 ? (1 + Math.sin(t * Math.PI) * 0.04) : 1;
     const { centroid } = getBestLabelPoint(d.feature, path);
 
     ctx.save();
@@ -399,71 +411,86 @@ function drawScene() {
     ctx.fill();
 
     ctx.strokeStyle = (activeZoomDistrict === d) ? '#ffffff' : '#0f172a';
-    ctx.lineWidth = ((activeZoomDistrict === d) ? 3.2 : 1.6) / cam.scale;
+    ctx.lineWidth = ((activeZoomDistrict === d) ? 3.4 : 1.5) / cam.scale;
     ctx.stroke();
     ctx.restore();
   });
 
-  // 5. Smart Auto-Fit District Labels (Never Overflows District Box!)
+  // 5. Uniform Clean Typography (Consistent Size + Smart Boundary Containment)
+  const uniformBaseFont = Math.min(W, H) * 0.0175 * userFontMult;
+
   stateDistricts.forEach(d => {
     if (!d.revealed) return;
     const { centroid, bounds } = getBestLabelPoint(d.feature, path);
     if (isNaN(centroid[0])) return;
 
-    const boxW = Math.max(18, (bounds[1][0] - bounds[0][0]) * 0.78);
-    const boxH = Math.max(14, (bounds[1][1] - bounds[0][1]) * 0.65);
+    const polyW = Math.max(16, (bounds[1][0] - bounds[0][0]) * 0.82);
+    const polyH = Math.max(14, (bounds[1][1] - bounds[0][1]) * 0.78);
     const text = d.label || d.origName;
     const isCurrent = (activeZoomDistrict === d);
 
-    // Calculate ideal font size that strictly fits inside district width & height
-    let fontSize = Math.min(W * 0.025, boxH * 0.55);
-    if (isCurrent) fontSize *= 1.12;
+    // Keep font size uniform across districts; only gently clamp if a district is tiny
+    let fontSize = isCurrent ? uniformBaseFont * 1.12 : uniformBaseFont;
+    ctx.font = `700 ${fontSize}px "Noto Sans Devanagari", Inter, sans-serif`;
 
-    ctx.font = `800 ${fontSize}px "Noto Sans Devanagari", Inter, sans-serif`;
-    let measuredW = ctx.measureText(text).width;
+    const lines = getWrappedLines(text, polyW);
+    const maxLineW = Math.max(...lines.map(l => ctx.measureText(l).width));
+    const totalTextH = lines.length * fontSize * 1.12;
 
-    // Shrink font smoothly if wider than district polygon
-    if (measuredW > boxW) {
-      fontSize = Math.max(8.5, fontSize * (boxW / measuredW));
-      ctx.font = `800 ${fontSize}px "Noto Sans Devanagari", Inter, sans-serif`;
+    // Gentle shrink only when text genuinely exceeds district box
+    const widthRatio = polyW / Math.max(1, maxLineW);
+    const heightRatio = polyH / Math.max(1, totalTextH);
+    const fitRatio = Math.min(1, widthRatio, heightRatio);
+
+    // Floor at 72% of base size so labels stay uniform & readable instead of tiny/giant extremes
+    if (fitRatio < 1) {
+      fontSize = Math.max(uniformBaseFont * 0.72, fontSize * fitRatio);
+      ctx.font = `700 ${fontSize}px "Noto Sans Devanagari", Inter, sans-serif`;
     }
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
 
-    // Crisp White Halo Outline
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
-    ctx.lineWidth = Math.max(2.2, fontSize * 0.24);
-    ctx.strokeText(text, centroid[0], centroid[1]);
+    const lineHeight = fontSize * 1.15;
+    const startY = centroid[1] - ((lines.length - 1) * lineHeight) / 2;
 
-    ctx.fillStyle = '#090d16';
-    ctx.fillText(text, centroid[0], centroid[1]);
+    lines.forEach((line, i) => {
+      const yPos = startY + i * lineHeight;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
+      ctx.lineWidth = Math.max(2.2, fontSize * 0.24);
+      ctx.strokeText(line, centroid[0], yPos);
+
+      ctx.fillStyle = '#090d16';
+      ctx.fillText(line, centroid[0], yPos);
+    });
   });
 
   ctx.restore();
 
-  // 6. Fixed Top Header & Bottom Live Counter (Stay Sharp Outside Camera Zoom)
+  // 6. Top & Bottom Fixed Overlays
   const headerTitle = document.getElementById('stateTitleInput').value || currentState;
   ctx.save();
-  ctx.font = `800 ${Math.round(W * 0.043)}px "Noto Sans Devanagari", Inter, sans-serif`;
+  ctx.fillStyle = theme === 'dark' ? 'rgba(15, 23, 42, 0.78)' : 'rgba(248, 250, 252, 0.82)';
+  ctx.fillRect(0, 0, W, H * 0.125);
+
+  ctx.font = `800 ${Math.round(W * 0.042)}px "Noto Sans Devanagari", Inter, sans-serif`;
   ctx.textAlign = 'center';
   ctx.fillStyle = theme === 'dark' ? '#f8fafc' : '#0f172a';
-  ctx.fillText(headerTitle, W / 2, H * 0.082);
+  ctx.fillText(headerTitle, W / 2, H * 0.075);
 
   ctx.fillStyle = '#3b82f6';
-  ctx.fillRect(W / 2 - 65, H * 0.10, 130, 5);
+  ctx.fillRect(W / 2 - 65, H * 0.095, 130, 5);
 
-  // Live District Counter Pill at Bottom
   const revealedCount = stateDistricts.filter(d => d.revealed).length;
   const counterText = `${revealedCount} / ${stateDistricts.length} जिले`;
-  ctx.font = `700 ${Math.round(W * 0.026)}px "Noto Sans Devanagari", Inter, sans-serif`;
-  ctx.fillStyle = theme === 'dark' ? 'rgba(248,250,252,0.75)' : 'rgba(15,23,42,0.7)';
-  ctx.fillText(counterText, W / 2, H * 0.955);
+  ctx.font = `700 ${Math.round(W * 0.025)}px "Noto Sans Devanagari", Inter, sans-serif`;
+  ctx.fillStyle = theme === 'dark' ? 'rgba(248,250,252,0.8)' : 'rgba(15,23,42,0.75)';
+  ctx.fillText(counterText, W / 2, H * 0.96);
   ctx.restore();
 }
 
-// Export Video (MP4 / WebM)
+// Export Video
 async function exportVideo() {
   if (isRecording || !stateDistricts.length) return;
   resetAll();
@@ -502,7 +529,6 @@ async function exportVideo() {
   };
 
   recorder.start();
-  // Show full empty state outline for 0.8s at start of Reel before zooming into districts
   setTimeout(() => {
     startAutoPlay(() => {
       if (recorder.state !== 'inactive') recorder.stop();
@@ -510,12 +536,16 @@ async function exportVideo() {
   }, 800);
 }
 
-// UI Bindings
+// Event Listeners
 document.getElementById('stateSelect').addEventListener('change', (e) => selectState(e.target.value));
 document.getElementById('playBtn').addEventListener('click', () => startAutoPlay());
 document.getElementById('nextBtn').addEventListener('click', () => { stopAutoPlay(); revealNext(); });
 document.getElementById('resetBtn').addEventListener('click', resetAll);
 document.getElementById('exportBtn').addEventListener('click', exportVideo);
+
+document.getElementById('zoomRange').addEventListener('input', (e) => {
+  document.getElementById('zoomValLabel').textContent = `${parseFloat(e.target.value).toFixed(1)}x`;
+});
 
 document.querySelectorAll('.sort-btn').forEach(btn => {
   btn.addEventListener('click', () => sortDistricts(btn.dataset.sort, true));
