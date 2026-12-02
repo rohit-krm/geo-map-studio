@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Geo Map Studio v2 — Reels Map Animator</title>
+  <title>Geo Map Studio v3 — Pro Reels Map Animator</title>
   <script src="https://d3js.org/d3.v7.min.js"></script>
   <script src="https://unpkg.com/topojson-client@3"></script>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@600;700;800&family=Inter:wght@500;600;700&display=swap" rel="stylesheet">
@@ -17,7 +17,7 @@
     <select id="stateSelect" title="राज्य चुनें">
       <option value="">Loading Map...</option>
     </select>
-    <button id="toggleDrawerBtn" title="क्रम और हिंदी नाम एडिट करें">⚙️ सेटिंग / क्रम</button>
+    <button id="toggleDrawerBtn" title="क्रम और सेटिंग्स खोलें">⚙️ सेटिंग / क्रम</button>
     <label class="file-btn" title="कस्टम JSON लोड करें">
       📂 JSON
       <input type="file" id="jsonUpload" accept=".json,.geojson,.topojson" hidden>
@@ -27,7 +27,7 @@
 
 <div class="workspace">
   <div class="stage">
-    <div class="rec-badge" id="recBadge"><div class="rec-dot"></div> वीडियो बन रहा है...</div>
+    <div class="rec-badge" id="recBadge"><div class="rec-dot"></div> वीडियो रिकॉर्ड हो रहा है...</div>
     <div class="canvas-wrapper">
       <canvas id="mapCanvas" width="1080" height="1920"></canvas>
     </div>
@@ -49,25 +49,32 @@
           <label>स्पीड (Seconds / जिला)</label>
           <input type="number" id="delayInput" value="0.9" min="0.2" max="8" step="0.1">
         </div>
-        <div class="control-item">
-          <label>कैमरा ज़ूम फोकस</label>
-          <select id="zoomModeSelect">
-            <option value="smooth" selected>Smooth Glide (Recommended)</option>
-            <option value="subtle">Halka Zoom (1.2x)</option>
-            <option value="static">Fixed Full Map</option>
-          </select>
+        <div class="control-item full-span">
+          <label style="display:flex; justify-content:space-between;">
+            <span>कैमरा ज़ूम लिमिट (Zoom Power)</span>
+            <strong id="zoomValLabel" style="color:#60a5fa;">2.2x</strong>
+          </label>
+          <input type="range" id="zoomRange" min="1.0" max="3.5" step="0.1" value="2.2">
         </div>
         <div class="control-item">
           <label>बैकग्राउंड थीम</label>
           <select id="themeSelect">
-            <option value="light" selected>Clean Atlas Light</option>
+            <option value="dark" selected>Deep Slate Dark</option>
+            <option value="light">Clean Atlas Light</option>
             <option value="cream">Warm Map Cream</option>
-            <option value="dark">Deep Slate Dark</option>
+          </select>
+        </div>
+        <div class="control-item">
+          <label>फॉन्ट साइज़ (Text Size)</label>
+          <select id="fontScaleSelect">
+            <option value="small">Compact (0.85x)</option>
+            <option value="normal" selected>Standard (1.0x)</option>
+            <option value="large">Bold (1.15x)</option>
           </select>
         </div>
         <div class="control-item full-span">
           <label>मुख्य शीर्षक (हिंदी हेडिंग)</label>
-          <input type="text" id="stateTitleInput" placeholder="जैसे: मध्य प्रदेश के सभी जिले">
+          <input type="text" id="stateTitleInput" placeholder="जैसे: मध्य प्रदेश के जिले">
         </div>
       </div>
     </div>
@@ -75,12 +82,12 @@
     <div class="sidebar-section">
       <div class="sidebar-title">दिशा के अनुसार क्रम (Auto Flow)</div>
       <div class="sort-bar">
-        <button class="sort-btn" data-sort="west-east" title="पश्चिम से पूर्व">⬅️ पश्चिम → पूर्व</button>
-        <button class="sort-btn" data-sort="north-south" title="उत्तर से दक्षिण">⬆️ उत्तर → दक्षिण</button>
-        <button class="sort-btn" data-sort="east-west" title="पूर्व से पश्चिम">➡️ पूर्व → पश्चिम</button>
-        <button class="sort-btn" data-sort="alpha" title="A-Z क्रम">🔤 A-Z</button>
+        <button class="sort-btn" data-sort="west-east">⬅️ पश्चिम → पूर्व</button>
+        <button class="sort-btn" data-sort="north-south">⬆️ उत्तर → दक्षिण</button>
+        <button class="sort-btn" data-sort="east-west">➡️ पूर्व → पश्चिम</button>
+        <button class="sort-btn" data-sort="alpha">🔤 A-Z</button>
       </div>
-      <div class="hint-text">💡 खास जिलों को अंत में दिखाने के लिए नीचे <b>☰</b> पकड़कर ऊपर-नीचे खिसकाएं।</div>
+      <div class="hint-text">💡 खास जिलों को अंत में दिखाने के लिए नीचे <b>☰</b> पकड़कर ऊपर-नीचे खींचें (या ↑ ↓ बटन दबाएं)।</div>
     </div>
 
     <div class="list-header">
