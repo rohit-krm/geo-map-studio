@@ -613,23 +613,25 @@ function drawScene() {
     drawSingleDistrict(activeDistObj, path, surfaceMode, true);
   }
 
-  // 8. Uniform Clean Labels
-  const uniformBaseFont = Math.min(W, H) * 0.0175 * userFontMult;
+  // 8. Clean Labels (White Halo + Bold ONLY for Active Focus, Clean Normal Font for Settled!)
+  const uniformBaseFont = Math.min(W, H) * 0.0165 * userFontMult;
 
   stateDistricts.forEach(d => {
     if (!d.revealed) return;
     const { centroid, bounds } = getBestLabelPoint(d.feature, path);
     if (isNaN(centroid[0])) return;
 
+    const isCurrent = (activeDistObj === d);
     const liftY = -d.uplift * (18 / cam.scale);
-    const scaleBoost = 1 + d.uplift * 0.14;
+    const scaleBoost = isCurrent ? (1.16 + d.uplift * 0.08) : 0.96;
+    const fontWeight = isCurrent ? '800' : '500';
 
     const polyW = Math.max(16, (bounds[1][0] - bounds[0][0]) * 0.85);
     const polyH = Math.max(14, (bounds[1][1] - bounds[0][1]) * 0.80);
     const text = d.label || d.origName;
 
     let fontSize = uniformBaseFont * scaleBoost;
-    ctx.font = `800 ${fontSize}px "Noto Sans Devanagari", Inter, sans-serif`;
+    ctx.font = `${fontWeight} ${fontSize}px "Noto Sans Devanagari", Inter, sans-serif`;
 
     const lines = getWrappedLines(text, polyW);
     const maxLineW = Math.max(...lines.map(l => ctx.measureText(l).width));
@@ -640,8 +642,8 @@ function drawScene() {
     const fitRatio = Math.min(1, widthRatio, heightRatio);
 
     if (fitRatio < 1) {
-      fontSize = Math.max(uniformBaseFont * 0.72, fontSize * fitRatio);
-      ctx.font = `800 ${fontSize}px "Noto Sans Devanagari", Inter, sans-serif`;
+      fontSize = Math.max(uniformBaseFont * 0.68, fontSize * fitRatio);
+      ctx.font = `${fontWeight} ${fontSize}px "Noto Sans Devanagari", Inter, sans-serif`;
     }
 
     ctx.textAlign = 'center';
@@ -653,16 +655,18 @@ function drawScene() {
 
     lines.forEach((line, i) => {
       const yPos = startY + i * lineHeight;
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
-      ctx.lineWidth = Math.max(2.2, fontSize * 0.25);
-      ctx.strokeText(line, centroid[0], yPos);
+
+      if (isCurrent) {
+        // White border ONLY on the currently focused district
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.98)';
+        ctx.lineWidth = Math.max(2.6, fontSize * 0.26);
+        ctx.strokeText(line, centroid[0], yPos);
+      }
 
       ctx.fillStyle = '#090d16';
       ctx.fillText(line, centroid[0], yPos);
     });
   });
-
-  ctx.restore();
 
   // 9. Top & Bottom Fixed Overlays
   const headerTitle = document.getElementById('stateTitleInput').value || currentGroup;
