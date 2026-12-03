@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Geo Map Studio — Multi-Layer Reels Animator</title>
+  <title>Geo Map Studio — Multi-Layer & Journey Animator</title>
   <script src="https://d3js.org/d3.v7.min.js"></script>
   <script src="https://unpkg.com/topojson-client@3"></script>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@500;600;700;800&family=Inter:wght@500;600;700&display=swap" rel="stylesheet">
@@ -34,13 +34,56 @@
   </div>
 
   <aside class="sidebar" id="sidebar">
-    <!-- NEW: Multi-Layer Overlays (Rivers, Railways, Highways) -->
+    <!-- 1. NEW: Journey / Route Storyteller Mode (Train & River with Editable Stops) -->
+    <div class="sidebar-section" style="border: 1px solid #3b82f6; background: #131d33;">
+      <div class="sidebar-title" style="display:flex; justify-content:space-between; align-items:center; color:#60a5fa;">
+        <span>🚆🌊 सफर मोड (Train / River Journey)</span>
+        <label style="font-size:11px; display:flex; align-items:center; gap:4px; cursor:pointer; color:#f8fafc;">
+          <input type="checkbox" id="chkJourneyMode"> Enable
+        </label>
+      </div>
+
+      <div class="control-grid">
+        <div class="control-item">
+          <label>सफर का प्रकार</label>
+          <select id="journeyTypeSelect">
+            <option value="train" selected>🚆 ट्रेन रूट (Patna → Jaunpur → Delhi)</option>
+            <option value="river">🌊 नदी सफर (गोमती नदी उद्गम → जौनपुर)</option>
+          </select>
+        </div>
+        <div class="control-item" style="display:flex; align-items:flex-end;">
+          <button id="playJourneyBtn" class="primary" style="width:100%;">▶ Start Journey</button>
+        </div>
+      </div>
+
+      <!-- Add / Edit Stop Points -->
+      <div style="margin-top:8px; display:flex; flex-direction:column; gap:5px;">
+        <label style="font-size:11px; color:#94a3b8;">नया स्टॉप जोड़ें (नाम, Lon, Lat):</label>
+        <div style="display:grid; grid-template-columns: 1.4fr 0.8fr 0.8fr auto; gap:4px;">
+          <input type="text" id="newStopName" placeholder="जैसे: खेतासराय" style="padding:5px; font-size:11px;">
+          <input type="number" id="newStopLon" placeholder="Lon (82.68)" step="0.0001" style="padding:5px; font-size:11px;">
+          <input type="number" id="newStopLat" placeholder="Lat (25.74)" step="0.0001" style="padding:5px; font-size:11px;">
+          <button id="addStopBtn" style="padding:5px 8px; font-size:12px;">+</button>
+        </div>
+        <div style="font-size:10px; color:#94a3b8;">💡 जिन स्टॉप पर 🎯 (Zoom) टिक रहेगा, वहाँ कैमरा स्लो-ज़ूम करेगा!</div>
+        <div id="journeyStopsList" style="max-height:140px; overflow-y:auto; display:flex; flex-direction:column; gap:4px; margin-top:4px;"></div>
+      </div>
+    </div>
+
+    <!-- 2. Real Satellite Imagery & Overlays -->
     <div class="sidebar-section">
       <div class="sidebar-title" style="display:flex; justify-content:space-between; align-items:center;">
-        <span>🛣️ ओवरले लेयर्स (नदी / रेल / हाईवे)</span>
+        <span>🛰️ सैटेलाइट व्यू और ओवरले लेयर्स</span>
         <button id="playOverlaysBtn" style="padding:3px 8px; font-size:11px;">▶ Preview Lines</button>
       </div>
       <div style="display:flex; flex-direction:column; gap:6px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; background:#192236; padding:6px 8px; border-radius:8px;">
+          <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
+            <input type="checkbox" id="chkSatellite"> 🛰️ <span>Real Satellite Map</span>
+          </label>
+          <input type="range" id="satOpacityRange" min="0.2" max="1" step="0.05" value="0.85" style="width:80px;" title="Satellite Opacity">
+        </div>
+
         <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; background:#192236; padding:6px 8px; border-radius:8px;">
           <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
             <input type="checkbox" id="chkRiver" checked> 🌊 <span id="lblRiver">नदी मार्ग (0)</span>
@@ -73,6 +116,7 @@
       </div>
     </div>
 
+    <!-- 3. Camera Motion & Visual Settings -->
     <div class="sidebar-section">
       <div class="sidebar-title">कैमरा मोशन और विजुअल सेटिंग्स</div>
       <div class="control-grid">
@@ -113,6 +157,7 @@
             <option value="flat" selected>Clean Vector (Default)</option>
             <option value="3d-tilt">2.5D Isometric Tilt</option>
             <option value="terrain">Satellite / Terrain Relief</option>
+            <option value="outline-only">Transparent Outline (For Satellite)</option>
           </select>
         </div>
 
@@ -182,6 +227,8 @@
 
 <script src="hindi-dict.js"></script>
 <script src="audio-fx.js"></script>
+<script src="satellite-fx.js"></script>
+<script src="journey-mode.js"></script>
 <script src="overlays.js"></script>
 <script src="renderer.js"></script>
 <script src="app.js"></script>
