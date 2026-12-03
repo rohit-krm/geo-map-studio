@@ -10,7 +10,8 @@ const PALETTE = [
 
 let allFeatures = [];
 let stateGroups = {};
-let currentState = '';
+let currentGroup = '';
+let currentLayerType = 'जिला'; // Auto-detected: जिला / तहसील / विधानसभा / गाँव / क्षेत्र
 let stateDistricts = [];
 let activeZoomIndex = -1;
 let playTimer = null;
@@ -18,7 +19,7 @@ let isPlaying = false;
 let isRecording = false;
 let animFrameId = null;
 
-// Procedural Satellite/Terrain Pattern Canvas (cached)
+// Cached Procedural Satellite/Terrain Pattern
 let terrainPattern = null;
 function getTerrainPattern() {
   if (terrainPattern) return terrainPattern;
@@ -27,7 +28,6 @@ function getTerrainPattern() {
   off.height = 240;
   const octx = off.getContext('2d');
 
-  // Subtle satellite topographic relief texture
   octx.fillStyle = 'rgba(255,255,255,0.03)';
   octx.fillRect(0, 0, 240, 240);
   for (let i = 0; i < 420; i++) {
@@ -42,7 +42,6 @@ function getTerrainPattern() {
     octx.arc(x, y, r, 0, Math.PI * 2);
     octx.fill();
   }
-  // Contour lines
   octx.strokeStyle = 'rgba(255,255,255,0.07)';
   octx.lineWidth = 1;
   for (let c = 20; c < 240; c += 45) {
@@ -55,7 +54,7 @@ function getTerrainPattern() {
   return terrainPattern;
 }
 
-// Spring Physics Camera State (Alive & Organic, Never Mechanical!)
+// Spring Physics Camera State
 let cam = {
   scale: 1, x: 0, y: 0,
   velScale: 0, velX: 0, velY: 0,
@@ -63,7 +62,6 @@ let cam = {
 };
 
 function updateSpringCamera() {
-  // Critically damped spring constants for fast, alive, non-bouncy glide
   const stiffness = 0.14;
   const damping = 0.72;
 
@@ -98,7 +96,7 @@ function drawPlaceholder() {
   ctx.fillStyle = '#94a3b8';
   ctx.font = 'bold 34px "Noto Sans Devanagari", Inter, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('ऊपर "📂 JSON" से india_districts.json चुनें', canvas.width / 2, canvas.height / 2);
+  ctx.fillText('ऊपर "📂 JSON" से मैप फाइल चुनें', canvas.width / 2, canvas.height / 2);
 }
 
 document.getElementById('jsonUpload').addEventListener('change', (e) => {
@@ -107,7 +105,7 @@ document.getElementById('jsonUpload').addEventListener('change', (e) => {
   const reader = new FileReader();
   reader.onload = (ev) => {
     try {
-      processGeoData(JSON.parse(ev.target.result));
+      processGeoData(JSON.parse(ev.target.result), file.name);
     } catch {
       alert('सही JSON या TopoJSON फाइल चुनें!');
     }
@@ -115,7 +113,59 @@ document.getElementById('jsonUpload').addEventListener('change', (e) => {
   reader.readAsText(file);
 });
 
-function processGeoData(data) {
+// Universal Property Detector (Works for States->Districts, District->Tehsils, Assembly, or Villages!)
+function detectHierarchy(properties, idx, fileName = '') {
+  const p = properties || {};
+  const keys = Object.keys(p);
+
+  const findVal = (candidates) => {
+    for (const c of candidates) {
+      const exact = keys.find(k => k.toLowerCase() === c.toLowerCase());
+      if (exact && p[exact] !== null && String(p[exact]).trim() !== '') {
+        return String(p[exact]).trim();
+      }
+    }
+    return null;
+  };
+
+  // Detect item name (Village -> Assembly -> Tehsil -> District -> Generic)
+  const villageName = findVal(['VILLAGE', 'VILL_NAME', 'V_NAME', 'GP_NAME', 'NAME_4', 'TV_NAME']);
+  const acName = findVal(['AC_NAME', 'CONSTITUENCY', 'ASSEMBLY', 'PC_NAME']);
+  const tehsilName = findVal(['SUB_DIST', 'SUBDIST', 'TEHSIL', 'TALUK', 'TALUKA', 'MANDAL', 'BLOCK', 'NAME_3', 'SDT_NAME']);
+  const distName = findVal(['DISTRICT', 'DIST_NAME', 'DT_NAME', 'DTNAME', 'NAME_2', 'DIST']);
+  const stateName = findVal(['ST_NM', 'STATE', 'STATENAME', 'NAME_1', 'ST_NAME']);
+  const genericName = findVal(['NAME', 'TITLE', 'LABEL', 'ID']);
+
+  let layerType = 'जिले';
+  let itemName = '';
+  let parentGroup = '';
+
+  if (villageName) {
+    layerType = 'गाँव';
+    itemName = villageName;
+    parentGroup = tehsilName || distName || stateName || fileName || 'Selected Area';
+  } else if (acName) {
+    layerType = 'विधानसभा क्षेत्र';
+    itemName = acName;
+    parentGroup = distName || stateName || fileName || 'Assembly Map';
+  } else if (tehsilName) {
+    layerType = 'तहसीलें';
+    itemName = tehsilName;
+    parentGroup = distName || stateName || fileName || 'Tehsil Map';
+  } else if (distName && stateName && distName.toLowerCase() !== stateName.toLowerCase()) {
+    layerType = 'जिले';
+    itemName = distName;
+    parentGroup = stateName;
+  } else {
+    layerType = 'क्षेत्र';
+    itemName = distName || genericName || `Area ${idx + 1}`;
+    parentGroup = stateName || fileName.replace(/\.(json|geojson|topojson)$/i, '') || 'Custom Map';
+  }
+
+  return { parentGroup, itemName, layerType };
+}
+
+function processGeoData(data, fileName = '') {
   let geojson = data;
   if (data.type === 'Topology') {
     const firstKey = Object.keys(data.objects)[0];
@@ -125,32 +175,49 @@ function processGeoData(data) {
   stateGroups = {};
 
   allFeatures.forEach((f, idx) => {
-    const p = f.properties || {};
-    const st = p.ST_NM || p.STATE || p.State || p.NAME_1 || 'Unknown';
-    const dist = p.DISTRICT || p.DIST_NAME || p.NAME_2 || p.dtname || `District ${idx + 1}`;
+    const { parentGroup, itemName, layerType } = detectHierarchy(f.properties, idx, fileName);
     const centroid = d3.geoCentroid(f);
-    if (!stateGroups[st]) stateGroups[st] = [];
-    stateGroups[st].push({ feature: f, origName: dist, lon: centroid[0], lat: centroid[1] });
+    if (!stateGroups[parentGroup]) {
+      stateGroups[parentGroup] = { layerType, items: [] };
+    }
+    stateGroups[parentGroup].items.push({
+      feature: f,
+      origName: itemName,
+      lon: centroid[0],
+      lat: centroid[1]
+    });
   });
 
   const stateSelect = document.getElementById('stateSelect');
-  const states = Object.keys(stateGroups).sort();
-  stateSelect.innerHTML = states.map(s => `<option value="${s}">${s} (${getHindiStateName(s)})</option>`).join('');
+  const groups = Object.keys(stateGroups).sort();
+  stateSelect.innerHTML = groups.map(g => {
+    const hiName = getHindiStateName(g);
+    const display = hiName && hiName.toLowerCase() !== g.toLowerCase() ? `${g} (${hiName})` : g;
+    return `<option value="${g}">${display}</option>`;
+  }).join('');
 
-  const defaultSt = states.find(s => /uttar pradesh/i.test(s)) || states.find(s => /madhya pradesh/i.test(s)) || states[0];
-  if (defaultSt) {
-    stateSelect.value = defaultSt;
-    selectState(defaultSt);
+  const defaultGrp =
+    groups.find(g => /jaunpur/i.test(g)) ||
+    groups.find(g => /uttar pradesh/i.test(g)) ||
+    groups.find(g => /madhya pradesh/i.test(g)) ||
+    groups[0];
+
+  if (defaultGrp) {
+    stateSelect.value = defaultGrp;
+    selectGroup(defaultGrp);
   }
 }
 
-function selectState(stateName) {
+function selectGroup(groupName) {
   stopAutoPlay();
-  currentState = stateName;
-  const list = stateGroups[stateName] || [];
-  document.getElementById('stateTitleInput').value = `${getHindiStateName(stateName)} के जिले`;
+  currentGroup = groupName;
+  const grpObj = stateGroups[groupName] || { layerType: 'जिले', items: [] };
+  currentLayerType = grpObj.layerType;
 
-  stateDistricts = list.map((item, i) => ({
+  const hiParent = getHindiStateName(groupName);
+  document.getElementById('stateTitleInput').value = `${hiParent} के ${currentLayerType}`;
+
+  stateDistricts = grpObj.items.map((item, i) => ({
     uid: `dist-${i}-${Math.random().toString(36).slice(2, 6)}`,
     feature: item.feature,
     origName: item.origName,
@@ -159,7 +226,7 @@ function selectState(stateName) {
     lat: item.lat,
     color: PALETTE[i % PALETTE.length],
     revealed: false,
-    uplift: 0 // 0 = pressed down / flat, 1 = lifted up 3D key-cap!
+    uplift: 0
   }));
 
   sortDistricts('smart-west', false);
@@ -227,7 +294,7 @@ function moveDistrict(fromIdx, toIdx) {
 function renderUILists() {
   const listEl = document.getElementById('districtList');
   const chipsEl = document.getElementById('chipsBar');
-  document.getElementById('distCount').textContent = `${stateDistricts.length} जिले`;
+  document.getElementById('distCount').textContent = `${stateDistricts.length} ${currentLayerType}`;
 
   listEl.innerHTML = '';
   chipsEl.innerHTML = '';
@@ -305,8 +372,10 @@ function revealDistrict(idx, focusCam = true) {
   activeZoomIndex = focusCam ? idx : -1;
   updateRowUI(d);
 
-  // Trigger crisp pop sound effect
-  window.soundFX.playDistrictPop(idx);
+  // Safe audio trigger (never blocks animation even if soundFX fails)
+  try {
+    if (window.soundFX) window.soundFX.playDistrictPop(idx);
+  } catch (e) {}
 
   const chip = document.getElementById(`chip-${d.uid}`);
   if (chip) chip.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
@@ -325,9 +394,10 @@ function updateRowUI(d) {
 function revealNext() {
   const nextIdx = stateDistricts.findIndex(d => !d.revealed);
   if (nextIdx === -1) {
-    // Press down the last active district key-cap and zoom out smoothly with a Whoosh!
     activeZoomIndex = -1;
-    window.soundFX.playWhoosh();
+    try {
+      if (window.soundFX) window.soundFX.playWhoosh();
+    } catch (e) {}
     return false;
   }
   revealDistrict(nextIdx, true);
@@ -336,7 +406,9 @@ function revealNext() {
 
 function resetAll() {
   stopAutoPlay();
-  window.soundFX.stopBGM();
+  try {
+    if (window.soundFX) window.soundFX.stopBGM();
+  } catch (e) {}
   stateDistricts.forEach(d => {
     d.revealed = false;
     d.uplift = 0;
@@ -352,7 +424,9 @@ function startAutoPlay(onCompleteCallback = null) {
 
   isPlaying = true;
   document.getElementById('playBtn').textContent = '⏸ Pause';
-  window.soundFX.startBGM();
+  try {
+    if (window.soundFX) window.soundFX.startBGM();
+  } catch (e) {}
 
   const delayMs = Math.max(250, parseFloat(document.getElementById('delayInput').value || 0.75) * 1000);
 
@@ -363,7 +437,9 @@ function startAutoPlay(onCompleteCallback = null) {
     if (!hasMore) {
       stopAutoPlay();
       setTimeout(() => {
-        window.soundFX.stopBGM();
+        try {
+          if (window.soundFX) window.soundFX.stopBGM();
+        } catch (e) {}
         if (onCompleteCallback) onCompleteCallback();
       }, 2000);
     }
@@ -419,7 +495,6 @@ function getWrappedLines(text, maxWidth) {
   return [words.slice(0, mid).join(' '), words.slice(mid).join(' ')];
 }
 
-// Helper to darken a hex color for 3D key-cap extrusion side
 function shadeColor(hex, percent) {
   const num = parseInt(hex.replace('#', ''), 16);
   const amt = Math.round(2.55 * percent);
@@ -458,7 +533,7 @@ function drawScene() {
   const projection = d3.geoMercator().fitExtent([[padX, padTop], [W - padX, H - padBot]], collection);
   const path = d3.geoPath(projection, ctx);
 
-  // 2. Alive Spring Camera Tracking (with Smart Safe-Zone Deadzone)
+  // 2. Spring Camera Tracking
   if (activeZoomIndex >= 0 && stateDistricts[activeZoomIndex] && maxZoom > 1.01) {
     const activeDist = stateDistricts[activeZoomIndex];
     const { centroid } = getBestLabelPoint(activeDist.feature, path);
@@ -467,7 +542,6 @@ function drawScene() {
       const desiredX = (W / 2 - centroid[0]) * maxZoom;
       const desiredY = (H / 2 - centroid[1]) * maxZoom;
 
-      // Check if current district is already inside the central safe viewport
       const screenX = W / 2 + (centroid[0] - W / 2) * cam.targetScale + cam.targetX;
       const screenY = H / 2 + (centroid[1] - H / 2) * cam.targetScale + cam.targetY;
       const inSafeZone =
@@ -493,14 +567,13 @@ function drawScene() {
   ctx.translate(W / 2 + cam.x, H / 2 + cam.y);
   ctx.scale(cam.scale, cam.scale);
 
-  // Optional 2.5D Isometric Tilt Mode
   if (surfaceMode === '3d-tilt') {
     ctx.scale(1, 0.86);
     ctx.transform(1, 0, -0.06, 1, 0, 0);
   }
   ctx.translate(-W / 2, -H / 2);
 
-  // 3. Base State Drop Shadow (Gives 3D depth)
+  // 3. Base Drop Shadow
   ctx.save();
   ctx.translate(0, 14 / cam.scale);
   stateDistricts.forEach(d => {
@@ -522,25 +595,25 @@ function drawScene() {
     ctx.stroke();
   });
 
-  // 5. Update 3D Key-Cap Uplift State (Active lifts UP to 1, previous presses DOWN to 0!)
+  // 5. Update 3D Key-Cap Uplift State
   const activeDistObj = activeZoomIndex >= 0 ? stateDistricts[activeZoomIndex] : null;
   stateDistricts.forEach(d => {
     const targetUplift = (upliftEnabled && activeDistObj === d) ? 1 : 0;
-    d.uplift += (targetUplift - d.uplift) * 0.22; // Snappy keyboard key-cap spring!
+    d.uplift += (targetUplift - d.uplift) * 0.22;
   });
 
-  // 6. Draw Flat/Settled Revealed Districts First
+  // 6. Settled Revealed Districts
   stateDistricts.forEach(d => {
     if (!d.revealed || d === activeDistObj) return;
     drawSingleDistrict(d, path, surfaceMode, false);
   });
 
-  // 7. Draw Currently Active Lifted 3D District on Top (So its 3D extrusion & shadow overlap neighbors cleanly!)
+  // 7. Active Lifted 3D District on Top
   if (activeDistObj && activeDistObj.revealed) {
     drawSingleDistrict(activeDistObj, path, surfaceMode, true);
   }
 
-  // 8. Draw Uniform Clean Labels (With Subtle Lift Offset for Active Key-Cap District)
+  // 8. Uniform Clean Labels
   const uniformBaseFont = Math.min(W, H) * 0.0175 * userFontMult;
 
   stateDistricts.forEach(d => {
@@ -548,7 +621,6 @@ function drawScene() {
     const { centroid, bounds } = getBestLabelPoint(d.feature, path);
     if (isNaN(centroid[0])) return;
 
-    const isCurrent = (activeDistObj === d);
     const liftY = -d.uplift * (18 / cam.scale);
     const scaleBoost = 1 + d.uplift * 0.14;
 
@@ -593,7 +665,7 @@ function drawScene() {
   ctx.restore();
 
   // 9. Top & Bottom Fixed Overlays
-  const headerTitle = document.getElementById('stateTitleInput').value || currentState;
+  const headerTitle = document.getElementById('stateTitleInput').value || currentGroup;
   ctx.save();
   ctx.fillStyle = theme === 'dark' ? 'rgba(11, 17, 32, 0.84)' : 'rgba(248, 250, 252, 0.86)';
   ctx.fillRect(0, 0, W, H * 0.12);
@@ -607,7 +679,7 @@ function drawScene() {
   ctx.fillRect(W / 2 - 65, H * 0.092, 130, 5);
 
   const revealedCount = stateDistricts.filter(d => d.revealed).length;
-  const counterText = `${revealedCount} / ${stateDistricts.length} जिले`;
+  const counterText = `${revealedCount} / ${stateDistricts.length} ${currentLayerType}`;
   ctx.font = `700 ${Math.round(W * 0.025)}px "Noto Sans Devanagari", Inter, sans-serif`;
   ctx.fillStyle = theme === 'dark' ? 'rgba(248,250,252,0.85)' : 'rgba(15,23,42,0.75)';
   ctx.fillText(counterText, W / 2, H * 0.96);
@@ -626,9 +698,7 @@ function drawSingleDistrict(d, path, surfaceMode, isActive) {
     ctx.translate(-centroid[0], -centroid[1]);
   }
 
-  // 3D Key-Cap Extrusion Base + Drop Shadow when lifted
   if (d.uplift > 0.02) {
-    // Soft ambient shadow below lifted piece
     ctx.save();
     ctx.translate(0, liftAmount * 1.35);
     ctx.beginPath();
@@ -637,7 +707,6 @@ function drawSingleDistrict(d, path, surfaceMode, isActive) {
     ctx.fill();
     ctx.restore();
 
-    // Solid 3D Extruded Wall (Key-cap side thickness)
     const steps = 5;
     const wallColor = shadeColor(d.color, -32);
     for (let s = steps; s >= 1; s--) {
@@ -651,13 +720,11 @@ function drawSingleDistrict(d, path, surfaceMode, isActive) {
     }
   }
 
-  // Top Face of District
   ctx.beginPath();
   path(d.feature);
   ctx.fillStyle = d.color;
   ctx.fill();
 
-  // Optional Satellite/Terrain Relief Overlay
   if (surfaceMode === 'terrain') {
     ctx.fillStyle = getTerrainPattern();
     ctx.fill();
@@ -669,7 +736,7 @@ function drawSingleDistrict(d, path, surfaceMode, isActive) {
   ctx.restore();
 }
 
-// Export Video WITH Mixed Audio Track (Pop SFX + Whoosh + Custom BGM!)
+// Export Video WITH Mixed Audio Track
 async function exportVideo() {
   if (isRecording || !stateDistricts.length) return;
   resetAll();
@@ -681,12 +748,16 @@ async function exportVideo() {
   recBadge.style.display = 'flex';
 
   const videoStream = canvas.captureStream(30);
-  const audioStream = window.soundFX.getRecordableStream();
+  let audioTracks = [];
+  try {
+    if (window.soundFX) {
+      audioTracks = window.soundFX.getRecordableStream().getAudioTracks();
+    }
+  } catch (e) {}
 
-  // Combine Video + Audio tracks into single stream
   const combinedStream = new MediaStream([
     ...videoStream.getVideoTracks(),
-    ...audioStream.getAudioTracks()
+    ...audioTracks
   ]);
 
   const mimeTypes = [
@@ -706,7 +777,7 @@ async function exportVideo() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${currentState.replace(/\s+/g, '_')}_3D_Reel.${ext}`;
+    a.download = `${currentGroup.replace(/\s+/g, '_')}_3D_Reel.${ext}`;
     a.click();
     URL.revokeObjectURL(url);
 
@@ -724,7 +795,7 @@ async function exportVideo() {
 }
 
 // UI Bindings
-document.getElementById('stateSelect').addEventListener('change', (e) => selectState(e.target.value));
+document.getElementById('stateSelect').addEventListener('change', (e) => selectGroup(e.target.value));
 document.getElementById('playBtn').addEventListener('click', () => startAutoPlay());
 document.getElementById('nextBtn').addEventListener('click', () => { stopAutoPlay(); revealNext(); });
 document.getElementById('resetBtn').addEventListener('click', resetAll);
@@ -736,12 +807,13 @@ document.getElementById('zoomRange').addEventListener('input', (e) => {
 
 document.getElementById('sfxStyleSelect').addEventListener('change', (e) => {
   const val = e.target.value;
+  if (!window.soundFX) return;
   if (val === 'off') {
     window.soundFX.sfxEnabled = false;
   } else {
     window.soundFX.sfxEnabled = true;
     window.soundFX.sfxStyle = val;
-    window.soundFX.playDistrictPop(2); // Instant sound preview
+    window.soundFX.playDistrictPop(2);
   }
 });
 
@@ -749,13 +821,13 @@ document.getElementById('bgmUpload').addEventListener('change', (e) => {
   const file = e.target.files[0];
   if (!file) return;
   document.getElementById('bgmNameLabel').textContent = file.name.slice(0, 16);
-  window.soundFX.loadCustomBGM(file);
+  if (window.soundFX) window.soundFX.loadCustomBGM(file);
 });
 
 document.getElementById('bgmVolRange').addEventListener('input', (e) => {
   const vol = parseFloat(e.target.value);
   document.getElementById('bgmVolLabel').textContent = `${Math.round(vol * 100)}%`;
-  window.soundFX.setBGMVolume(vol);
+  if (window.soundFX) window.soundFX.setBGMVolume(vol);
 });
 
 document.querySelectorAll('.sort-btn').forEach(btn => {
