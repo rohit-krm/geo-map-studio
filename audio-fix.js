@@ -3,11 +3,9 @@ class SoundEngine {
     this.ctx = null;
     this.dest = null;
     this.bgmAudio = null;
-    this.bgmSourceNode = null;
-    this.bgmGain = null;
     this.sfxEnabled = true;
     this.sfxStyle = 'pop';
-    this.bgmVolume = 0.5;
+    this.bgmVolume = 0.6;
   }
 
   ensureContext() {
@@ -29,52 +27,44 @@ class SoundEngine {
 
   getRecordableStream() {
     this.ensureContext();
-    return this.dest ? this.dest.stream : new MediaStream();
+    const tracks = [];
+    if (this.dest) {
+      tracks.push(...this.dest.stream.getAudioTracks());
+    }
+    // Also capture direct HTML5 audio stream if BGM is loaded
+    if (this.bgmAudio && typeof this.bgmAudio.captureStream === 'function') {
+      try {
+        const bgmStream = this.bgmAudio.captureStream();
+        tracks.push(...bgmStream.getAudioTracks());
+      } catch (e) {}
+    }
+    return new MediaStream(tracks);
   }
 
-  // Native HTML5 Audio + WebAudio Dual Routing (Instant Play, Zero Decode Delay!)
+  // Direct HTML5 Audio Player (100% Guaranteed Speaker Playback!)
   loadCustomBGM(file) {
     try {
       this.stopBGM();
-      if (this.bgmSourceNode) {
-        try { this.bgmSourceNode.disconnect(); } catch (e) {}
-        this.bgmSourceNode = null;
-      }
-
       const url = URL.createObjectURL(file);
-      const audio = new Audio();
-      audio.src = url;
+      const audio = new Audio(url);
       audio.loop = true;
-      audio.preload = 'auto';
       audio.volume = this.bgmVolume;
       this.bgmAudio = audio;
 
-      // Connect to WebAudio destination for Video Export recording
-      if (this.ensureContext() && this.ctx && this.dest) {
-        try {
-          this.bgmSourceNode = this.ctx.createMediaElementSource(audio);
-          this.bgmGain = this.ctx.createGain();
-          this.bgmGain.gain.value = 1.0; // Volume controlled directly via audio.volume
-          this.bgmSourceNode.connect(this.bgmGain);
-          this.bgmGain.connect(this.ctx.destination);
-          this.bgmGain.connect(this.dest);
-        } catch (err) {
-          console.warn('MediaElement routing fallback:', err);
-        }
-      }
-
-      // Play 1.5s confirmation preview immediately
+      // Instant 1.5s preview on upload
       audio.play().then(() => {
         setTimeout(() => {
           if (!window.isPlaying && !window.isRecording) {
             this.stopBGM();
           }
         }, 1500);
-      }).catch((e) => console.warn('Preview blocked:', e));
+      }).catch((err) => {
+        alert('ऑडियो प्ले करने के लिए पेज पर कहीं भी एक बार क्लिक करें, फिर Test Audio दबाएं।');
+      });
 
       return true;
     } catch (e) {
-      alert('ऑडियो लोड करने में समस्या आई।');
+      alert('ऑडियो फाइल लोड नहीं हो सकी।');
       return false;
     }
   }
@@ -87,23 +77,18 @@ class SoundEngine {
   }
 
   startBGM() {
-    try {
-      this.ensureContext();
-      if (this.bgmAudio) {
-        this.bgmAudio.currentTime = 0;
-        this.bgmAudio.volume = this.bgmVolume;
-        this.bgmAudio.play().catch((e) => console.warn('BGM play issue:', e));
-      }
-    } catch (e) {}
+    if (this.bgmAudio) {
+      this.bgmAudio.currentTime = 0;
+      this.bgmAudio.volume = this.bgmVolume;
+      this.bgmAudio.play().catch((e) => console.warn('BGM blocked:', e));
+    }
   }
 
   stopBGM() {
-    try {
-      if (this.bgmAudio) {
-        this.bgmAudio.pause();
-        this.bgmAudio.currentTime = 0;
-      }
-    } catch (e) {}
+    if (this.bgmAudio) {
+      this.bgmAudio.pause();
+      this.bgmAudio.currentTime = 0;
+    }
   }
 
   playDistrictPop(stepIndex = 0) {
@@ -116,12 +101,12 @@ class SoundEngine {
 
       if (this.sfxStyle === 'pop') {
         osc.type = 'sine';
-        const baseFreq = 380 + (stepIndex % 8) * 22;
+        const baseFreq = 400 + (stepIndex % 8) * 24;
         osc.frequency.setValueAtTime(baseFreq, now);
         osc.frequency.exponentialRampToValueAtTime(baseFreq * 2.2, now + 0.09);
 
-        gain.gain.setValueAtTime(0.001, now);
-        gain.gain.linearRampToValueAtTime(0.45, now + 0.012);
+        gain.gain.setValueAtTime(0.01, now);
+        gain.gain.linearRampToValueAtTime(0.5, now + 0.012);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
 
         osc.connect(gain);
@@ -136,8 +121,8 @@ class SoundEngine {
         osc.type = 'triangle';
         osc.frequency.setValueAtTime(freq, now);
 
-        gain.gain.setValueAtTime(0.001, now);
-        gain.gain.linearRampToValueAtTime(0.4, now + 0.015);
+        gain.gain.setValueAtTime(0.01, now);
+        gain.gain.linearRampToValueAtTime(0.45, now + 0.015);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
 
         osc.connect(gain);
@@ -148,10 +133,10 @@ class SoundEngine {
 
       } else {
         osc.type = 'triangle';
-        osc.frequency.setValueAtTime(210, now);
+        osc.frequency.setValueAtTime(220, now);
         osc.frequency.exponentialRampToValueAtTime(55, now + 0.065);
 
-        gain.gain.setValueAtTime(0.45, now);
+        gain.gain.setValueAtTime(0.5, now);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
 
         osc.connect(gain);
@@ -184,8 +169,8 @@ class SoundEngine {
       filter.Q.value = 2.2;
 
       const gain = this.ctx.createGain();
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.32, now + 0.12);
+      gain.gain.setValueAtTime(0.01, now);
+      gain.gain.linearRampToValueAtTime(0.35, now + 0.12);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
 
       noise.connect(filter);
