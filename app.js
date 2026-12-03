@@ -227,7 +227,6 @@ function moveDistrict(fromIdx, toIdx) {
   renderRegionsUI();
 }
 
-// Render Region Rows with Photo Upload + Short Details Box
 function renderRegionsUI() {
   const listEl = document.getElementById('districtList');
   const chipsEl = document.getElementById('chipsBar');
@@ -468,6 +467,8 @@ function startRenderLoop() {
       currentLayerType,
       ui: {
         zoomPower: parseFloat(document.getElementById('zoomPowerRange').value || 2.6),
+        activePinSize: parseFloat(document.getElementById('activePinSizeRange').value || 1.6),
+        settledPinSize: parseFloat(document.getElementById('settledPinSizeRange').value || 1.2),
         headerTitle: document.getElementById('mainTitleInput').value,
         theme: document.getElementById('themeSelect').value,
         motionMode: document.getElementById('motionTypeSelect').value,
@@ -537,6 +538,12 @@ document.getElementById('exportBtn').addEventListener('click', exportVideo);
 
 document.getElementById('zoomPowerRange').addEventListener('input', (e) => {
   document.getElementById('zoomPowerLabel').textContent = `${parseFloat(e.target.value).toFixed(1)}x`;
+});
+document.getElementById('activePinSizeRange').addEventListener('input', (e) => {
+  document.getElementById('activePinSizeLbl').textContent = `${parseFloat(e.target.value).toFixed(1)}x`;
+});
+document.getElementById('settledPinSizeRange').addEventListener('input', (e) => {
+  document.getElementById('settledPinSizeLbl').textContent = `${parseFloat(e.target.value).toFixed(1)}x`;
 });
 
 document.querySelectorAll('.sort-btn').forEach(btn => {
