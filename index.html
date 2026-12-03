@@ -14,7 +14,6 @@
 <header>
   <div class="brand">🗺️ <span>GeoMap</span> Studio</div>
 
-  <!-- 4 Dedicated Studio Tabs -->
   <nav class="studio-tabs" id="studioTabs">
     <button class="tab-btn active" data-tab="regions">🗺️ Regions Map</button>
     <button class="tab-btn" data-tab="railway">🚆 Railway</button>
@@ -28,7 +27,6 @@
 </header>
 
 <div class="workspace">
-  <!-- Main Video Canvas Stage -->
   <div class="stage">
     <div class="rec-badge" id="recBadge"><div class="rec-dot"></div> वीडियो रिकॉर्ड हो रहा है...</div>
     <div class="canvas-wrapper">
@@ -36,10 +34,8 @@
     </div>
   </div>
 
-  <!-- Clean Context-Aware Sidebar -->
   <aside class="sidebar" id="sidebar">
-
-    <!-- ================= COMMON TOP BAR (Ratio & Title) ================= -->
+    <!-- Common Top Controls -->
     <div class="sidebar-section">
       <div class="control-grid">
         <div class="control-item">
@@ -51,14 +47,11 @@
           </select>
         </div>
         <div class="control-item">
-          <label>सुपर ज़ूम (Super Zoom)</label>
-          <select id="zoomPowerSelect">
-            <option value="1.0">1.0x (No Zoom)</option>
-            <option value="1.8">1.8x (Medium)</option>
-            <option value="2.5" selected>2.5x (Deep Focus)</option>
-            <option value="3.5">3.5x (Super Zoom)</option>
-            <option value="4.8">4.8x (Ultra Satellite)</option>
-          </select>
+          <label style="display:flex; justify-content:space-between;">
+            <span>सुपर ज़ूम</span>
+            <strong id="zoomPowerLabel" style="color:#60a5fa;">2.6x</strong>
+          </label>
+          <input type="range" id="zoomPowerRange" min="1.0" max="6.0" step="0.1" value="2.6">
         </div>
         <div class="control-item full-span">
           <label>वीडियो हेडिंग (Top Title)</label>
@@ -67,49 +60,59 @@
       </div>
     </div>
 
-    <!-- ================= TAB 1 PANEL: PURE REGIONS MAP ================= -->
+    <!-- ================= TAB 1 PANEL: REGIONS MAP + SPOTLIGHT PIN CARDS ================= -->
     <div class="tab-panel active" id="panel-regions">
       <div class="sidebar-section">
         <div class="sidebar-title" style="display:flex; justify-content:space-between; align-items:center;">
-          <span>🗺️ राज्य / क्षेत्र और मैप डेटा</span>
+          <span>🗺️ क्षेत्र, सैटेलाइट और कार्ड सेटिंग्स</span>
           <label class="file-btn" style="padding:4px 8px; font-size:11px;">
             📂 Upload JSON
             <input type="file" id="jsonUpload" accept=".json,.geojson,.topojson" hidden>
           </label>
         </div>
+
         <div class="control-grid">
           <div class="control-item full-span">
             <label>क्षेत्र चुनें (State / District)</label>
             <select id="stateSelect"><option value="">Loading Map...</option></select>
           </div>
-          <div class="control-item">
-            <label>स्पीड (Seconds / हिस्सा)</label>
-            <input type="number" id="delayInput" value="0.65" min="0.15" max="8" step="0.05">
+
+          <div class="control-item full-span" style="display:flex; justify-content:space-between; align-items:center; background:#192236; padding:6px 9px; border-radius:8px;">
+            <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:#f8fafc; cursor:pointer; margin:0;">
+              <input type="checkbox" id="chkRegionSatellite"> 🛰️ Real Satellite View
+            </label>
+            <span style="font-size:10.5px; color:#94a3b8;">6.0x तक ज़ूम करें</span>
           </div>
+
+          <div class="control-item">
+            <label>रुकने का समय (Sec / क्षेत्र)</label>
+            <input type="number" id="delayInput" value="1.6" min="0.3" max="10" step="0.1">
+          </div>
+          <div class="control-item">
+            <label>कार्ड टेक्स्ट एनिमेशन</label>
+            <select id="cardTextStyleSelect">
+              <option value="typewriter" selected>⌨️ Typewriter (टाइप होता हुआ)</option>
+              <option value="direct">⚡ Direct Pop (सीधा एक साथ)</option>
+            </select>
+          </div>
+
           <div class="control-item">
             <label>कैमरा मोशन स्टाइल</label>
             <select id="motionTypeSelect">
-              <option value="snappy" selected>⚡ Snappy Lock</option>
+              <option value="smooth" selected>🌊 Smooth Ease</option>
+              <option value="snappy">⚡ Snappy Lock</option>
               <option value="linear">📏 Linear Fixed</option>
-              <option value="smooth">🌊 Smooth Ease</option>
               <option value="spring">🏀 Alive Spring</option>
               <option value="instant">✂️ Instant Cut</option>
             </select>
           </div>
           <div class="control-item">
-            <label>3D पॉप (Uplift)</label>
-            <select id="upliftSelect">
-              <option value="on" selected>ON (3D Key-Cap)</option>
-              <option value="off">OFF (Flat 2D)</option>
-            </select>
-          </div>
-          <div class="control-item">
-            <label>मैप थीम / व्यू</label>
+            <label>3D पॉप व थीम</label>
             <select id="themeSelect">
-              <option value="dark" selected>Deep Slate Dark</option>
-              <option value="light">Clean Atlas Light</option>
-              <option value="cream">Warm Map Cream</option>
-              <option value="terrain">Terrain Relief</option>
+              <option value="dark" selected>Dark + 3D Uplift</option>
+              <option value="light">Light + 3D Uplift</option>
+              <option value="cream">Cream + 3D Uplift</option>
+              <option value="flat-dark">Dark (Flat 2D)</option>
             </select>
           </div>
         </div>
@@ -127,7 +130,7 @@
       </div>
 
       <div class="list-header">
-        <span>क्रम व हिंदी नाम</span>
+        <span>क्षेत्र नाम + 📷 फोटो + 📝 डिटेल</span>
         <span id="distCount">0</span>
       </div>
       <div class="district-list" id="districtList"></div>
@@ -145,7 +148,7 @@
                 📂 <span id="routeFileName">Upload Route .geojson</span>
                 <input type="file" id="routeGeoUpload" accept=".json,.geojson,.topojson" hidden>
               </label>
-              <button id="loadPresetRouteBtn" style="padding:6px 10px; font-size:11px;" title="डेमो रूट लोड करें">✨ Demo</button>
+              <button id="loadPresetRouteBtn" style="padding:6px 10px; font-size:11px;">✨ Demo</button>
             </div>
           </div>
 
@@ -180,10 +183,9 @@
         </div>
       </div>
 
-      <!-- Editable Stop Points / Stations / Ghats -->
       <div class="sidebar-section">
         <div class="sidebar-title" style="display:flex; justify-content:space-between; align-items:center;">
-          <span id="stopsSectionTitle">📍 मुख्य स्टेशन / स्टॉप पॉइंट्स</span>
+          <span>📍 मुख्य स्टेशन / स्टॉप पॉइंट्स</span>
           <span style="font-size:10px; color:#fbbf24;">🎯 = Slow Zoom</span>
         </div>
 
@@ -197,11 +199,9 @@
         <div id="routeStopsList" class="district-list" style="max-height:240px;"></div>
       </div>
     </div>
-
   </aside>
 </div>
 
-<!-- Bottom Playback & Export Bar -->
 <div class="bottom-dock">
   <div class="chips-bar" id="chipsBar"></div>
   <div class="playback-bar">
