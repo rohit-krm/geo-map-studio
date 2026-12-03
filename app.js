@@ -54,28 +54,72 @@ function getTerrainPattern() {
   return terrainPattern;
 }
 
-// Spring Physics Camera State
+// Multi-Mode Camera Engine
 let cam = {
   scale: 1, x: 0, y: 0,
+  startScale: 1, startX: 0, startY: 0,
+  targetScale: 1, targetX: 0, targetY: 0,
   velScale: 0, velX: 0, velY: 0,
-  targetScale: 1, targetX: 0, targetY: 0
+  moveStartTime: 0,
+  moveDuration: 180
 };
 
-function updateSpringCamera() {
-  const stiffness = 0.14;
-  const damping = 0.72;
+function setCameraTarget(tScale, tX, tY, duration = 180) {
+  if (
+    Math.abs(cam.targetScale - tScale) < 0.001 &&
+    Math.abs(cam.targetX - tX) < 0.5 &&
+    Math.abs(cam.targetY - tY) < 0.5
+  ) {
+    return;
+  }
+  cam.startScale = cam.scale;
+  cam.startX = cam.x;
+  cam.startY = cam.y;
+  cam.targetScale = tScale;
+  cam.targetX = tX;
+  cam.targetY = tY;
+  cam.moveStartTime = performance.now();
+  cam.moveDuration = duration;
+}
 
-  const fScale = (cam.targetScale - cam.scale) * stiffness;
-  cam.velScale = (cam.velScale + fScale) * damping;
-  cam.scale += cam.velScale;
+function updateCamera(motionMode, delaySec) {
+  if (motionMode === 'instant') {
+    cam.scale = cam.targetScale;
+    cam.x = cam.targetX;
+    cam.y = cam.targetY;
+    return;
+  }
 
-  const fX = (cam.targetX - cam.x) * stiffness;
-  cam.velX = (cam.velX + fX) * damping;
-  cam.x += cam.velX;
+  if (motionMode === 'spring') {
+    const stiffness = 0.14;
+    const damping = 0.72;
+    cam.velScale = (cam.velScale + (cam.targetScale - cam.scale) * stiffness) * damping;
+    cam.scale += cam.velScale;
+    cam.velX = (cam.velX + (cam.targetX - cam.x) * stiffness) * damping;
+    cam.x += cam.velX;
+    cam.velY = (cam.velY + (cam.targetY - cam.y) * stiffness) * damping;
+    cam.y += cam.velY;
+    return;
+  }
 
-  const fY = (cam.targetY - cam.y) * stiffness;
-  cam.velY = (cam.velY + fY) * damping;
-  cam.y += cam.velY;
+  // Time-based exact interpolation for 'snappy', 'linear', and 'smooth'
+  const now = performance.now();
+  const elapsed = now - cam.moveStartTime;
+  const rawT = cam.moveDuration > 0 ? Math.min(1, elapsed / cam.moveDuration) : 1;
+
+  let t = rawT;
+  if (motionMode === 'snappy') {
+    // Fast crisp move -> dead-stop lock (zero overshoot)
+    t = 1 - Math.pow(1 - rawT, 3);
+  } else if (motionMode === 'smooth') {
+    // Cinematic ease-in-out glide
+    t = rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
+  }
+  // 'linear' uses exact rawT (constant fixed speed)
+
+  cam.scale = cam.startScale + (cam.targetScale - cam.startScale) * t;
+  cam.x = cam.startX + (cam.targetX - cam.startX) * t;
+  cam.y = cam.startY + (cam.targetY - cam.startY) * t;
 }
 
 async function initMap() {
@@ -230,7 +274,13 @@ function selectGroup(groupName) {
   sortDistricts('smart-west', false);
 
   activeZoomIndex = -1;
-  cam = { scale: 1, x: 0, y: 0, velScale: 0, velX: 0, velY: 0, targetScale: 1, targetX: 0, targetY: 0 };
+  cam = {
+    scale: 1, x: 0, y: 0,
+    startScale: 1, startX: 0, startY: 0,
+    targetScale: 1, targetX: 0, targetY: 0,
+    velScale: 0, velX: 0, velY: 0,
+    moveStartTime: 0, moveDuration: 180
+  };
   renderUILists();
   startRenderLoop();
 }
@@ -370,9 +420,7 @@ function revealDistrict(idx, focusCam = true) {
   activeZoomIndex = focusCam ? idx : -1;
   updateRowUI(d);
 
-  try {
-    if (window.soundFX) window.soundFX.playDistrictPop(idx);
-  } catch (e) {}
+  if (window.soundFX) window.soundFX.playDistrictPop(idx);
 
   const chip = document.getElementById(`chip-${d.uid}`);
   if (chip) chip.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
@@ -392,40 +440,46 @@ function revealNext() {
   const nextIdx = stateDistricts.findIndex(d => !d.revealed);
   if (nextIdx === -1) {
     activeZoomIndex = -1;
-    try {
-      if (window.soundFX) window.soundFX.playWhoosh();
-    } catch (e) {}
+    if (window.soundFX) window.soundFX.playWhoosh();
     return false;
   }
   revealDistrict(nextIdx, true);
   return true;
 }
 
-function resetAll() {
-  stopAutoPlay();
-  try {
-    if (window.soundFX) window.soundFX.stopBGM();
-  } catch (e) {}
+function clearMapOnly() {
   stateDistricts.forEach(d => {
     d.revealed = false;
     d.uplift = 0;
     updateRowUI(d);
   });
   activeZoomIndex = -1;
-  cam = { scale: 1, x: 0, y: 0, velScale: 0, velX: 0, velY: 0, targetScale: 1, targetX: 0, targetY: 0 };
+  cam = {
+    scale: 1, x: 0, y: 0,
+    startScale: 1, startX: 0, startY: 0,
+    targetScale: 1, targetX: 0, targetY: 0,
+    velScale: 0, velX: 0, velY: 0,
+    moveStartTime: 0, moveDuration: 180
+  };
 }
 
-function startAutoPlay(onCompleteCallback = null) {
+function resetAll() {
+  stopAutoPlay();
+  if (window.soundFX) window.soundFX.stopBGM();
+  clearMapOnly();
+}
+
+async function startAutoPlay(onCompleteCallback = null) {
   if (isPlaying) { stopAutoPlay(); return; }
-  if (stateDistricts.every(d => d.revealed)) resetAll();
+  if (stateDistricts.every(d => d.revealed)) clearMapOnly();
 
   isPlaying = true;
   document.getElementById('playBtn').textContent = '⏸ Pause';
-  try {
-    if (window.soundFX) window.soundFX.startBGM();
-  } catch (e) {}
 
-  const delayMs = Math.max(250, parseFloat(document.getElementById('delayInput').value || 0.75) * 1000);
+  // Ensure BGM starts cleanly after resetting map
+  if (window.soundFX) await window.soundFX.startBGM();
+
+  const delayMs = Math.max(200, parseFloat(document.getElementById('delayInput').value || 0.7) * 1000);
 
   revealNext();
 
@@ -434,9 +488,7 @@ function startAutoPlay(onCompleteCallback = null) {
     if (!hasMore) {
       stopAutoPlay();
       setTimeout(() => {
-        try {
-          if (window.soundFX) window.soundFX.stopBGM();
-        } catch (e) {}
+        if (window.soundFX) window.soundFX.stopBGM();
         if (onCompleteCallback) onCompleteCallback();
       }, 2000);
     }
@@ -506,6 +558,8 @@ function drawScene() {
   const H = canvas.height;
   const theme = document.getElementById('themeSelect').value;
   const maxZoom = parseFloat(document.getElementById('zoomRange').value || 1.9);
+  const motionMode = document.getElementById('motionTypeSelect').value;
+  const delaySec = parseFloat(document.getElementById('delayInput').value || 0.7);
   const upliftEnabled = document.getElementById('upliftSelect').value === 'on';
   const surfaceMode = document.getElementById('mapSurfaceSelect').value;
   const fontScaleVal = document.getElementById('fontScaleSelect').value;
@@ -530,7 +584,12 @@ function drawScene() {
   const projection = d3.geoMercator().fitExtent([[padX, padTop], [W - padX, H - padBot]], collection);
   const path = d3.geoPath(projection, ctx);
 
-  // 2. Spring Camera Tracking
+  // 2. Camera Target & Motion Duration Setup
+  const moveDur =
+    motionMode === 'snappy' ? Math.min(200, Math.max(100, delaySec * 280)) :
+    motionMode === 'linear' ? Math.max(180, delaySec * 850) :
+    Math.min(550, Math.max(240, delaySec * 650));
+
   if (activeZoomIndex >= 0 && stateDistricts[activeZoomIndex] && maxZoom > 1.01) {
     const activeDist = stateDistricts[activeZoomIndex];
     const { centroid } = getBestLabelPoint(activeDist.feature, path);
@@ -547,18 +606,14 @@ function drawScene() {
         Math.abs(screenY - H / 2) < H * 0.17;
 
       if (!inSafeZone) {
-        cam.targetScale = maxZoom;
-        cam.targetX = desiredX;
-        cam.targetY = desiredY;
+        setCameraTarget(maxZoom, desiredX, desiredY, moveDur);
       }
     }
   } else {
-    cam.targetScale = 1;
-    cam.targetX = 0;
-    cam.targetY = 0;
+    setCameraTarget(1, 0, 0, 420);
   }
 
-  updateSpringCamera();
+  updateCamera(motionMode, delaySec);
 
   ctx.save();
   ctx.translate(W / 2 + cam.x, H / 2 + cam.y);
@@ -596,7 +651,7 @@ function drawScene() {
   const activeDistObj = activeZoomIndex >= 0 ? stateDistricts[activeZoomIndex] : null;
   stateDistricts.forEach(d => {
     const targetUplift = (upliftEnabled && activeDistObj === d) ? 1 : 0;
-    d.uplift += (targetUplift - d.uplift) * 0.22;
+    d.uplift += (targetUplift - d.uplift) * 0.24;
   });
 
   // 6. Settled Revealed Districts
@@ -610,7 +665,7 @@ function drawScene() {
     drawSingleDistrict(activeDistObj, path, surfaceMode, true);
   }
 
-  // 8. Clean Labels (White Halo + Bold ONLY for Active Focus, Clean Normal Font for Settled!)
+  // 8. Clean Labels (White Halo + Bold ONLY for Active Focus, Clean Normal Font for Settled)
   const uniformBaseFont = Math.min(W, H) * 0.0165 * userFontMult;
 
   stateDistricts.forEach(d => {
@@ -750,11 +805,9 @@ async function exportVideo() {
 
   const videoStream = canvas.captureStream(30);
   let audioTracks = [];
-  try {
-    if (window.soundFX) {
-      audioTracks = window.soundFX.getRecordableStream().getAudioTracks();
-    }
-  } catch (e) {}
+  if (window.soundFX) {
+    audioTracks = window.soundFX.getRecordableStream().getAudioTracks();
+  }
 
   const combinedStream = new MediaStream([
     ...videoStream.getVideoTracks(),
@@ -804,6 +857,15 @@ document.getElementById('exportBtn').addEventListener('click', exportVideo);
 
 document.getElementById('zoomRange').addEventListener('input', (e) => {
   document.getElementById('zoomValLabel').textContent = `${parseFloat(e.target.value).toFixed(1)}x`;
+});
+
+document.getElementById('testAudioBtn').addEventListener('click', async () => {
+  if (!window.soundFX) return;
+  await window.soundFX.playDistrictPop(3);
+  if (window.soundFX.bgmBuffer) {
+    await window.soundFX.startBGM();
+    setTimeout(() => window.soundFX.stopBGM(), 2000);
+  }
 });
 
 document.getElementById('sfxStyleSelect').addEventListener('change', (e) => {
