@@ -158,12 +158,11 @@ const StudioRenderer = {
     ctx.restore();
   },
 
-  // Draws a Teardrop Location Pin strictly ABOVE the region's name (Large when Active, Persistent Small when Settled)
-  drawPinAboveName(ctx, d, tipX, tipY, isCurrent, textAnimStyle, delaySec) {
+  // Draws Teardrop Pin ABOVE Name with user-controlled Active & Settled Pin Size Multipliers
+  drawPinAboveName(ctx, d, tipX, tipY, isCurrent, ui) {
     const hasPhoto = Boolean(d.photoImg && d.photoImg.complete && d.photoImg.naturalWidth > 0);
     const hasDetails = Boolean(d.details && d.details.trim().length > 0);
 
-    // Only draw pin if user attached a photo or details
     if (!hasPhoto && !hasDetails) return;
 
     let popScale = 1;
@@ -182,10 +181,13 @@ const StudioRenderer = {
       alpha = Math.min(1, popProgress * 2.5);
     }
 
-    // Large spotlight pin when Active, compact persistent pin when Settled/Zoomed-Out!
+    const activeMult = ui.activePinSize || 1.6;
+    const settledMult = ui.settledPinSize || 1.2;
+
+    // Generous base radius scaled by user's Focus / Settled sliders
     const headRadius = isCurrent
-      ? (hasPhoto ? 34 / this.cam.scale : 16 / this.cam.scale)
-      : (hasPhoto ? 17 / this.cam.scale : 9 / this.cam.scale);
+      ? ((hasPhoto ? 44 : 20) * activeMult) / this.cam.scale
+      : ((hasPhoto ? 24 : 12) * settledMult) / this.cam.scale;
 
     const headCenterY = tipY - headRadius * 2.25;
 
@@ -195,9 +197,9 @@ const StudioRenderer = {
     ctx.globalAlpha = alpha;
     ctx.translate(-tipX, -tipY);
 
-    // 1. Small anchor dot right above the name
+    // 1. Anchor dot right above the name
     ctx.beginPath();
-    ctx.arc(tipX, tipY, (isCurrent ? 3.5 : 2) / this.cam.scale, 0, Math.PI * 2);
+    ctx.arc(tipX, tipY, (isCurrent ? 4 : 2.5) / this.cam.scale, 0, Math.PI * 2);
     ctx.fillStyle = isCurrent ? '#fbbf24' : '#ffffff';
     ctx.fill();
 
@@ -205,8 +207,8 @@ const StudioRenderer = {
     ctx.save();
     if (isCurrent) {
       ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
-      ctx.shadowBlur = 12 / this.cam.scale;
-      ctx.shadowOffsetY = 5 / this.cam.scale;
+      ctx.shadowBlur = 14 / this.cam.scale;
+      ctx.shadowOffsetY = 6 / this.cam.scale;
     }
 
     ctx.beginPath();
@@ -228,13 +230,13 @@ const StudioRenderer = {
     ctx.fill();
     ctx.shadowColor = 'transparent';
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = (isCurrent ? 2.5 : 1.5) / this.cam.scale;
+    ctx.lineWidth = (isCurrent ? 3 : 1.8) / this.cam.scale;
     ctx.stroke();
     ctx.restore();
 
     // 3. Circular Photo inside Pin Head
     if (hasPhoto) {
-      const pad = (isCurrent ? 3.5 : 2) / this.cam.scale;
+      const pad = Math.max(2, headRadius * 0.11);
       const innerR = Math.max(2, headRadius - pad);
       ctx.save();
       ctx.beginPath();
@@ -255,21 +257,21 @@ const StudioRenderer = {
       ctx.fill();
     }
 
-    // 4. Optional Short Detail Tag ABOVE the Pin Head (Only if user wrote extra details, never hides the map name!)
+    // 4. Optional Short Detail Tag ABOVE the Pin Head (Never hides the map name!)
     if (isCurrent && hasDetails) {
       const fullDetail = d.details.trim();
       const elapsedSec = (performance.now() - this.cardAnim.startTime) / 1000;
       let visDetail = fullDetail;
-      if (textAnimStyle === 'typewriter') {
-        const typeWindow = Math.max(0.3, Math.min(0.9, delaySec * 0.5));
+      if (ui.cardTextStyle === 'typewriter') {
+        const typeWindow = Math.max(0.3, Math.min(0.9, ui.delaySec * 0.5));
         const p = Math.min(1, Math.max(0, (elapsedSec - 0.12) / typeWindow));
         visDetail = fullDetail.slice(0, Math.floor(fullDetail.length * p));
       }
 
       if (visDetail.length > 0) {
-        const fontSize = 13 / this.cam.scale;
+        const fontSize = (14 * Math.max(0.85, activeMult * 0.75)) / this.cam.scale;
         ctx.font = `700 ${fontSize}px "Noto Sans Devanagari", Inter, sans-serif`;
-        const padX = 7 / this.cam.scale;
+        const padX = 8 / this.cam.scale;
         const padY = 4 / this.cam.scale;
         const boxW = ctx.measureText(fullDetail).width + padX * 2;
         const boxH = fontSize + padY * 2;
@@ -278,7 +280,7 @@ const StudioRenderer = {
 
         ctx.fillStyle = 'rgba(11, 17, 32, 0.92)';
         ctx.strokeStyle = '#fbbf24';
-        ctx.lineWidth = 1.4 / this.cam.scale;
+        ctx.lineWidth = 1.5 / this.cam.scale;
         ctx.beginPath();
         ctx.roundRect(boxX, boxY, boxW, boxH, 6 / this.cam.scale);
         ctx.fill();
@@ -323,7 +325,7 @@ const StudioRenderer = {
         const { centroid } = this.getBestLabelPoint(districts[activeZoomIndex].feature, path);
         if (!isNaN(centroid[0])) {
           const desiredX = (W / 2 - centroid[0]) * ui.zoomPower;
-          const desiredY = (H * 0.54 - centroid[1]) * ui.zoomPower;
+          const desiredY = (H * 0.56 - centroid[1]) * ui.zoomPower;
           this.setCameraTarget(ui.zoomPower, desiredX, desiredY, moveDur);
         }
       } else {
@@ -392,7 +394,7 @@ const StudioRenderer = {
         this.drawSingleDistrict(ctx, activeDistObj, path, ui.useRegionSatellite, true);
       }
 
-      // 1. Draw Clean Map Names First (Always visible, never hidden!)
+      // 1. Draw Clean Map Names First (Always visible, never hidden)
       const baseFont = Math.min(W, H) * 0.0165;
       const labelTopAnchors = new Map();
 
@@ -429,7 +431,6 @@ const StudioRenderer = {
         const lineHeight = fontSize * 1.15;
         const startY = (centroid[1] + liftY) - ((lines.length - 1) * lineHeight) / 2;
 
-        // Save the exact top edge above the first line of the name so the Pin sits right above it!
         const topOfNameY = startY - fontSize * 0.65 - (4 / this.cam.scale);
         labelTopAnchors.set(d.uid, { x: centroid[0], y: topOfNameY });
 
@@ -445,20 +446,20 @@ const StudioRenderer = {
         });
       });
 
-      // 2. Draw Settled Small Pins ABOVE Names (Persistent after zoom-out!)
+      // 2. Draw Settled Pins ABOVE Names (Controlled by Settled Pin Size slider)
       districts.forEach(d => {
         if (!d.revealed || d === activeDistObj) return;
         const anchor = labelTopAnchors.get(d.uid);
         if (anchor) {
-          this.drawPinAboveName(ctx, d, anchor.x, anchor.y, false, ui.cardTextStyle, ui.delaySec);
+          this.drawPinAboveName(ctx, d, anchor.x, anchor.y, false, ui);
         }
       });
 
-      // 3. Draw Active Spotlight Pin ABOVE Name on Top
+      // 3. Draw Active Spotlight Pin ABOVE Name (Controlled by Focus Pin Size slider)
       if (activeDistObj && activeDistObj.revealed) {
         const anchor = labelTopAnchors.get(activeDistObj.uid);
         if (anchor) {
-          this.drawPinAboveName(ctx, activeDistObj, anchor.x, anchor.y, true, ui.cardTextStyle, ui.delaySec);
+          this.drawPinAboveName(ctx, activeDistObj, anchor.x, anchor.y, true, ui);
         }
       }
 
