@@ -1,13 +1,17 @@
 const StudioRenderer = {
-  terrainPattern: null,
-
   cam: {
     scale: 1, x: 0, y: 0,
     startScale: 1, startX: 0, startY: 0,
     targetScale: 1, targetX: 0, targetY: 0,
     velScale: 0, velX: 0, velY: 0,
     moveStartTime: 0,
-    moveDuration: 180
+    moveDuration: 220
+  },
+
+  // Tracks active district spotlight card animation timing
+  cardAnim: {
+    uid: null,
+    startTime: 0
   },
 
   resetCamera() {
@@ -16,11 +20,12 @@ const StudioRenderer = {
       startScale: 1, startX: 0, startY: 0,
       targetScale: 1, targetX: 0, targetY: 0,
       velScale: 0, velX: 0, velY: 0,
-      moveStartTime: 0, moveDuration: 180
+      moveStartTime: 0, moveDuration: 220
     };
+    this.cardAnim = { uid: null, startTime: 0 };
   },
 
-  setCameraTarget(tScale, tX, tY, duration = 180) {
+  setCameraTarget(tScale, tX, tY, duration = 220) {
     const c = this.cam;
     if (
       Math.abs(c.targetScale - tScale) < 0.001 &&
@@ -73,31 +78,6 @@ const StudioRenderer = {
     c.y = c.startY + (c.targetY - c.startY) * t;
   },
 
-  getTerrainPattern(ctx) {
-    if (this.terrainPattern) return this.terrainPattern;
-    const off = document.createElement('canvas');
-    off.width = 240;
-    off.height = 240;
-    const octx = off.getContext('2d');
-
-    octx.fillStyle = 'rgba(255,255,255,0.03)';
-    octx.fillRect(0, 0, 240, 240);
-    for (let i = 0; i < 420; i++) {
-      const x = Math.random() * 240;
-      const y = Math.random() * 240;
-      const r = 4 + Math.random() * 18;
-      const grad = octx.createRadialGradient(x, y, 0, x, y, r);
-      grad.addColorStop(0, i % 2 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.12)');
-      grad.addColorStop(1, 'rgba(0,0,0,0)');
-      octx.fillStyle = grad;
-      octx.beginPath();
-      octx.arc(x, y, r, 0, Math.PI * 2);
-      octx.fill();
-    }
-    this.terrainPattern = ctx.createPattern(off, 'repeat');
-    return this.terrainPattern;
-  },
-
   getBestLabelPoint(feature, path) {
     if (feature.geometry.type === 'MultiPolygon') {
       let bestPoly = null;
@@ -129,7 +109,7 @@ const StudioRenderer = {
     return `#${(0x1000000 + R * 0x10000 + G * 0x100 + B).toString(16).slice(1)}`;
   },
 
-  drawSingleDistrict(ctx, d, path, isTerrain, isActive) {
+  drawSingleDistrict(ctx, d, path, useSatellite, isActive) {
     const { centroid } = this.getBestLabelPoint(d.feature, path);
     const liftAmount = d.uplift * (18 / this.cam.scale);
     const scaleBoost = 1 + d.uplift * 0.08;
@@ -141,7 +121,7 @@ const StudioRenderer = {
       ctx.translate(-centroid[0], -centroid[1]);
     }
 
-    if (d.uplift > 0.02) {
+    if (d.uplift > 0.02 && !useSatellite) {
       ctx.save();
       ctx.translate(0, liftAmount * 1.35);
       ctx.beginPath();
@@ -164,16 +144,173 @@ const StudioRenderer = {
 
     ctx.beginPath();
     path(d.feature);
-    ctx.fillStyle = d.color;
-    ctx.fill();
-    if (isTerrain) {
-      ctx.fillStyle = this.getTerrainPattern(ctx);
+
+    if (useSatellite) {
+      // Translucent tint over satellite so real terrain remains visible
+      ctx.fillStyle = isActive ? 'rgba(59, 130, 246, 0.36)' : 'rgba(15, 23, 42, 0.18)';
+      ctx.fill();
+    } else {
+      ctx.fillStyle = d.color;
       ctx.fill();
     }
 
-    ctx.strokeStyle = isActive && d.uplift > 0.1 ? '#ffffff' : '#0f172a';
-    ctx.lineWidth = (isActive ? 3.2 : 1.5) / this.cam.scale;
+    ctx.strokeStyle = isActive ? '#fbbf24' : (useSatellite ? 'rgba(255,255,255,0.75)' : '#0f172a');
+    ctx.lineWidth = (isActive ? 3.5 : 1.5) / this.cam.scale;
     ctx.stroke();
+    ctx.restore();
+  },
+
+  // Floating Spotlight Pin Card (Photo on Top -> Name & Details Below with Typewriter or Direct Animation)
+  drawFloatingSpotlightCard(ctx, W, H, activeDist, mapScreenX, mapScreenY, textAnimStyle, delaySec) {
+    if (!activeDist) return;
+
+    const hasPhoto = Boolean(activeDist.photoImg && activeDist.photoImg.complete && activeDist.photoImg.naturalWidth > 0);
+    const hasDetails = Boolean(activeDist.details && activeDist.details.trim().length > 0);
+
+    // Show card if photo OR details exist (or always show sleek title badge when zoomed)
+    if (!hasPhoto && !hasDetails) return;
+
+    if (this.cardAnim.uid !== activeDist.uid) {
+      this.cardAnim.uid = activeDist.uid;
+      this.cardAnim.startTime = performance.now();
+    }
+
+    const elapsedSec = (performance.now() - this.cardAnim.startTime) / 1000;
+    const popProgress = Math.min(1, elapsedSec / 0.28);
+    // Crisp spring pop curve
+    const easePop = 1 - Math.pow(1 - popProgress, 3);
+
+    const titleText = activeDist.label || activeDist.origName;
+    const detailText = (activeDist.details || '').trim();
+
+    // Calculate visible characters for Typewriter vs Direct Pop
+    let visibleTitle = titleText;
+    let visibleDetail = detailText;
+    if (textAnimStyle === 'typewriter') {
+      const typeWindow = Math.max(0.35, Math.min(1.1, delaySec * 0.55));
+      const textProgress = Math.min(1, Math.max(0, (elapsedSec - 0.15) / typeWindow));
+      const totalChars = titleText.length + detailText.length;
+      const charsToShow = Math.floor(totalChars * textProgress);
+
+      visibleTitle = titleText.slice(0, Math.min(titleText.length, charsToShow));
+      const remChars = Math.max(0, charsToShow - titleText.length);
+      visibleDetail = detailText.slice(0, remChars);
+    }
+
+    ctx.save();
+
+    // Card Dimensions (Screen-space crisp resolution)
+    const cardW = Math.min(W * 0.56, 460);
+    const avatarSize = hasPhoto ? Math.round(cardW * 0.42) : 0;
+    const pad = 22;
+
+    ctx.font = `800 32px "Noto Sans Devanagari", Inter, sans-serif`;
+    const titleH = 38;
+
+    ctx.font = `600 23px "Noto Sans Devanagari", Inter, sans-serif`;
+    const detailLines = hasDetails ? this.getWrappedLines(ctx, detailText, cardW - pad * 2) : [];
+    const detailH = detailLines.length * 30;
+
+    const cardH = pad + (hasPhoto ? avatarSize + 16 : 0) + titleH + (hasDetails ? detailH + 10 : 0) + pad;
+
+    // Smart Pin Placement: Place above the zoomed region, or below if too close to top header
+    let cardX = Math.max(24, Math.min(W - cardW - 24, mapScreenX - cardW / 2));
+    let cardY = mapScreenY - cardH - 42;
+    let pointerDown = true;
+
+    if (cardY < H * 0.14) {
+      cardY = Math.min(H * 0.88 - cardH, mapScreenY + 42);
+      pointerDown = false;
+    }
+
+    // Apply Pop Scale Transform around Pin Tip
+    const anchorX = mapScreenX;
+    const anchorY = pointerDown ? cardY + cardH + 16 : cardY - 16;
+    ctx.translate(anchorX, anchorY);
+    ctx.scale(0.82 + 0.18 * easePop, 0.82 + 0.18 * easePop);
+    ctx.globalAlpha = easePop;
+    ctx.translate(-anchorX, -anchorY);
+
+    // Connector Pin Line & Glowing Dot on Region
+    ctx.beginPath();
+    ctx.moveTo(mapScreenX, mapScreenY);
+    ctx.lineTo(cardX + cardW / 2, pointerDown ? cardY + cardH : cardY);
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(mapScreenX, mapScreenY, 8, 0, Math.PI * 2);
+    ctx.fillStyle = '#ef4444';
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // Glassmorphic Card Background
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+    ctx.shadowBlur = 28;
+    ctx.shadowOffsetY = 12;
+    ctx.fillStyle = 'rgba(11, 17, 32, 0.94)';
+    ctx.beginPath();
+    ctx.roundRect(cardX, cardY, cardW, cardH, 20);
+    ctx.fill();
+
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = activeDist.color || '#fbbf24';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    let curY = cardY + pad;
+
+    // 1. Circular Candidate/Place Photo (If Attached)
+    if (hasPhoto) {
+      const cx = cardX + cardW / 2;
+      const cy = curY + avatarSize / 2;
+      const r = avatarSize / 2;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.closePath();
+      ctx.clip();
+
+      // Cover crop image cleanly inside circle
+      const img = activeDist.photoImg;
+      const scale = Math.max(avatarSize / img.naturalWidth, avatarSize / img.naturalHeight);
+      const dw = img.naturalWidth * scale;
+      const dh = img.naturalHeight * scale;
+      ctx.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
+      ctx.restore();
+
+      // Ring Border around Photo
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+
+      curY += avatarSize + 18;
+    }
+
+    // 2. Name / Title Below Photo
+    ctx.font = `800 31px "Noto Sans Devanagari", Inter, sans-serif`;
+    ctx.fillStyle = '#fbbf24';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText(visibleTitle, cardX + cardW / 2, curY);
+    curY += titleH + 6;
+
+    // 3. Short Details Below Name
+    if (hasDetails) {
+      ctx.font = `600 23px "Noto Sans Devanagari", Inter, sans-serif`;
+      ctx.fillStyle = '#f8fafc';
+      const visLines = this.getWrappedLines(ctx, visibleDetail, cardW - pad * 2);
+      visLines.forEach((line, idx) => {
+        ctx.fillText(line, cardX + cardW / 2, curY + idx * 30);
+      });
+    }
+
     ctx.restore();
   },
 
@@ -182,17 +319,15 @@ const StudioRenderer = {
     const H = canvas.height;
     const { activeTab, districts, activeZoomIndex, currentGroup, currentLayerType, ui } = state;
 
-    // 1. Base Canvas Fill
-    ctx.fillStyle = ui.theme === 'dark' ? '#0b1120' : (ui.theme === 'cream' ? '#fcf7ec' : '#f8fafc');
+    const isLight = ui.theme === 'light';
+    const isCream = ui.theme === 'cream';
+    const upliftEnabled = ui.theme !== 'flat-dark';
+
+    ctx.fillStyle = isLight ? '#f8fafc' : (isCream ? '#fcf7ec' : '#0b1120');
     ctx.fillRect(0, 0, W, H);
 
-    // ================= TAB 1: PURE REGIONS MAP STUDIO =================
+    // ================= TAB 1: REGIONS MAP + SPOTLIGHT PIN CARD =================
     if (activeTab === 'regions') {
-      ctx.strokeStyle = ui.theme === 'dark' ? 'rgba(255,255,255,0.035)' : 'rgba(15,23,42,0.045)';
-      ctx.lineWidth = 1;
-      for (let x = 0; x < W; x += 90) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
-      for (let y = 0; y < H; y += 90) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
-
       if (!districts.length) return;
 
       const collection = { type: 'FeatureCollection', features: districts.map(d => d.feature) };
@@ -200,22 +335,19 @@ const StudioRenderer = {
       const path = d3.geoPath(projection, ctx);
 
       const moveDur =
-        ui.motionMode === 'snappy' ? Math.min(200, Math.max(100, ui.delaySec * 280)) :
-        ui.motionMode === 'linear' ? Math.max(180, ui.delaySec * 850) :
-        Math.min(550, Math.max(240, ui.delaySec * 650));
+        ui.motionMode === 'snappy' ? Math.min(220, Math.max(110, ui.delaySec * 220)) :
+        ui.motionMode === 'linear' ? Math.max(200, ui.delaySec * 650) :
+        Math.min(520, Math.max(250, ui.delaySec * 450));
 
+      let activeCentroid = null;
       if (activeZoomIndex >= 0 && districts[activeZoomIndex] && ui.zoomPower > 1.01) {
         const { centroid } = this.getBestLabelPoint(districts[activeZoomIndex].feature, path);
         if (!isNaN(centroid[0])) {
+          activeCentroid = centroid;
+          // Shift focus slightly downward (H * 0.56) so Floating Pin Card above has plenty of headroom!
           const desiredX = (W / 2 - centroid[0]) * ui.zoomPower;
-          const desiredY = (H / 2 - centroid[1]) * ui.zoomPower;
-          const screenX = W / 2 + (centroid[0] - W / 2) * this.cam.targetScale + this.cam.targetX;
-          const screenY = H / 2 + (centroid[1] - H / 2) * this.cam.targetScale + this.cam.targetY;
-          const inSafeZone =
-            Math.abs(this.cam.targetScale - ui.zoomPower) < 0.01 &&
-            Math.abs(screenX - W / 2) < W * 0.17 &&
-            Math.abs(screenY - H / 2) < H * 0.17;
-          if (!inSafeZone) this.setCameraTarget(ui.zoomPower, desiredX, desiredY, moveDur);
+          const desiredY = (H * 0.56 - centroid[1]) * ui.zoomPower;
+          this.setCameraTarget(ui.zoomPower, desiredX, desiredY, moveDur);
         }
       } else {
         this.setCameraTarget(1, 0, 0, 420);
@@ -228,42 +360,62 @@ const StudioRenderer = {
       ctx.scale(this.cam.scale, this.cam.scale);
       ctx.translate(-W / 2, -H / 2);
 
-      // Base Shadow & Outline
-      ctx.save();
-      ctx.translate(0, 14 / this.cam.scale);
-      districts.forEach(d => {
-        ctx.beginPath();
-        path(d.feature);
-        ctx.fillStyle = ui.theme === 'dark' ? 'rgba(0,0,0,0.55)' : 'rgba(15,23,42,0.18)';
-        ctx.fill();
-      });
-      ctx.restore();
+      // Optional Real Satellite Layer in Regions Map
+      if (ui.useRegionSatellite && window.satelliteLayer) {
+        window.satelliteLayer.enabled = true;
+        window.satelliteLayer.opacity = 0.90;
+        window.satelliteLayer.draw(ctx, projection, W, H, this.cam.scale);
+      } else {
+        ctx.strokeStyle = isLight || isCream ? 'rgba(15,23,42,0.045)' : 'rgba(255,255,255,0.035)';
+        ctx.lineWidth = 1 / this.cam.scale;
+        for (let x = 0; x < W; x += 90) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+        for (let y = 0; y < H; y += 90) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+      }
+
+      // Base Shadow & Unrevealed Outline
+      if (!ui.useRegionSatellite) {
+        ctx.save();
+        ctx.translate(0, 14 / this.cam.scale);
+        districts.forEach(d => {
+          ctx.beginPath();
+          path(d.feature);
+          ctx.fillStyle = isLight || isCream ? 'rgba(15,23,42,0.18)' : 'rgba(0,0,0,0.55)';
+          ctx.fill();
+        });
+        ctx.restore();
+      }
 
       districts.forEach(d => {
         ctx.beginPath();
         path(d.feature);
-        ctx.fillStyle = ui.theme === 'dark' ? '#1e293b' : '#e2e8f0';
-        ctx.fill();
-        ctx.strokeStyle = ui.theme === 'dark' ? '#334155' : '#94a3b8';
+        if (ui.useRegionSatellite) {
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.50)';
+        } else {
+          ctx.fillStyle = isLight || isCream ? '#e2e8f0' : '#1e293b';
+          ctx.fill();
+          ctx.strokeStyle = isLight || isCream ? '#94a3b8' : '#334155';
+        }
         ctx.lineWidth = 1.4 / this.cam.scale;
         ctx.stroke();
       });
 
       const activeDistObj = activeZoomIndex >= 0 ? districts[activeZoomIndex] : null;
       districts.forEach(d => {
-        const targetUplift = (ui.upliftEnabled && activeDistObj === d) ? 1 : 0;
+        const targetUplift = (upliftEnabled && activeDistObj === d) ? 1 : 0;
         d.uplift += (targetUplift - d.uplift) * 0.24;
       });
 
       districts.forEach(d => {
         if (!d.revealed || d === activeDistObj) return;
-        this.drawSingleDistrict(ctx, d, path, ui.theme === 'terrain', false);
+        this.drawSingleDistrict(ctx, d, path, ui.useRegionSatellite, false);
       });
       if (activeDistObj && activeDistObj.revealed) {
-        this.drawSingleDistrict(ctx, activeDistObj, path, ui.theme === 'terrain', true);
+        this.drawSingleDistrict(ctx, activeDistObj, path, ui.useRegionSatellite, true);
       }
 
-      // Clean Labels (White Halo + Bold ONLY for Active Focus)
+      // Map Labels (White Halo + Bold ONLY for Active Focus)
       const baseFont = Math.min(W, H) * 0.0165;
       districts.forEach(d => {
         if (!d.revealed) return;
@@ -300,9 +452,9 @@ const StudioRenderer = {
 
         lines.forEach((line, i) => {
           const yPos = startY + i * lineHeight;
-          if (isCurrent) {
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.98)';
-            ctx.lineWidth = Math.max(2.6, fontSize * 0.26);
+          if (isCurrent || ui.useRegionSatellite) {
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
+            ctx.lineWidth = Math.max(2.5, fontSize * 0.25);
             ctx.strokeText(line, centroid[0], yPos);
           }
           ctx.fillStyle = '#090d16';
@@ -311,6 +463,13 @@ const StudioRenderer = {
       });
 
       ctx.restore();
+
+      // Draw Floating Spotlight Pin Card in Screen Space (Crisp Photo + Typewriter/Direct Text)
+      if (activeDistObj && activeDistObj.revealed && activeCentroid) {
+        const screenX = W / 2 + (activeCentroid[0] - W / 2) * this.cam.scale + this.cam.x;
+        const screenY = H / 2 + (activeCentroid[1] - H / 2) * this.cam.scale + this.cam.y;
+        this.drawFloatingSpotlightCard(ctx, W, H, activeDistObj, screenX, screenY, ui.cardTextStyle, ui.delaySec);
+      }
 
       const revealedCount = districts.filter(d => d.revealed).length;
       this.drawOverlaysHUD(ctx, W, H, ui.headerTitle || currentGroup, `${revealedCount} / ${districts.length} ${currentLayerType}`);
@@ -335,7 +494,6 @@ const StudioRenderer = {
     );
     const path = d3.geoPath(projection, ctx);
 
-    // Camera Focus Logic
     const vState = re.getVehicleState(projection);
     if (vState && ui.zoomPower > 1.01) {
       if (ui.focusBehavior === 'follow-always' && re.isPlaying) {
@@ -358,19 +516,12 @@ const StudioRenderer = {
     ctx.scale(this.cam.scale, this.cam.scale);
     ctx.translate(-W / 2, -H / 2);
 
-    // Real Satellite Imagery Layer
     if (ui.useSatellite && window.satelliteLayer) {
       window.satelliteLayer.enabled = true;
       window.satelliteLayer.opacity = 0.92;
       window.satelliteLayer.draw(ctx, projection, W, H, this.cam.scale);
-    } else {
-      ctx.strokeStyle = 'rgba(255,255,255,0.04)';
-      ctx.lineWidth = 1 / this.cam.scale;
-      for (let x = 0; x < W; x += 90) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
-      for (let y = 0; y < H; y += 90) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
     }
 
-    // Optional District/State Border Overlay
     if (ui.showRouteBorder && districts.length > 0) {
       districts.forEach(d => {
         ctx.beginPath();
@@ -383,9 +534,7 @@ const StudioRenderer = {
       });
     }
 
-    // Draw Animated Railway / Flowing River / Highway
     re.draw(ctx, projection, this.cam.scale, ui.routeSpeed, ui.focusBehavior);
-
     ctx.restore();
 
     const pct = Math.round(re.progress * 100);
