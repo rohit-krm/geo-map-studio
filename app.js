@@ -8,7 +8,6 @@ const PALETTE = [
   '#3A86FF', '#FB5607', '#FFBE0B', '#06D6A0', '#9B5DE5'
 ];
 
-let allFeatures = [];
 let stateGroups = {};
 let currentGroup = '';
 let currentLayerType = 'जिले';
@@ -19,109 +18,6 @@ let isPlaying = false;
 let isRecording = false;
 let animFrameId = null;
 
-// Cached Procedural Satellite/Terrain Pattern
-let terrainPattern = null;
-function getTerrainPattern() {
-  if (terrainPattern) return terrainPattern;
-  const off = document.createElement('canvas');
-  off.width = 240;
-  off.height = 240;
-  const octx = off.getContext('2d');
-
-  octx.fillStyle = 'rgba(255,255,255,0.03)';
-  octx.fillRect(0, 0, 240, 240);
-  for (let i = 0; i < 420; i++) {
-    const x = Math.random() * 240;
-    const y = Math.random() * 240;
-    const r = 4 + Math.random() * 18;
-    const grad = octx.createRadialGradient(x, y, 0, x, y, r);
-    grad.addColorStop(0, i % 2 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.12)');
-    grad.addColorStop(1, 'rgba(0,0,0,0)');
-    octx.fillStyle = grad;
-    octx.beginPath();
-    octx.arc(x, y, r, 0, Math.PI * 2);
-    octx.fill();
-  }
-  octx.strokeStyle = 'rgba(255,255,255,0.07)';
-  octx.lineWidth = 1;
-  for (let c = 20; c < 240; c += 45) {
-    octx.beginPath();
-    octx.moveTo(0, c);
-    octx.bezierCurveTo(80, c - 25, 160, c + 25, 240, c);
-    octx.stroke();
-  }
-  terrainPattern = ctx.createPattern(off, 'repeat');
-  return terrainPattern;
-}
-
-// Multi-Mode Camera Engine
-let cam = {
-  scale: 1, x: 0, y: 0,
-  startScale: 1, startX: 0, startY: 0,
-  targetScale: 1, targetX: 0, targetY: 0,
-  velScale: 0, velX: 0, velY: 0,
-  moveStartTime: 0,
-  moveDuration: 180
-};
-
-function setCameraTarget(tScale, tX, tY, duration = 180) {
-  if (
-    Math.abs(cam.targetScale - tScale) < 0.001 &&
-    Math.abs(cam.targetX - tX) < 0.5 &&
-    Math.abs(cam.targetY - tY) < 0.5
-  ) {
-    return;
-  }
-  cam.startScale = cam.scale;
-  cam.startX = cam.x;
-  cam.startY = cam.y;
-  cam.targetScale = tScale;
-  cam.targetX = tX;
-  cam.targetY = tY;
-  cam.moveStartTime = performance.now();
-  cam.moveDuration = duration;
-}
-
-function updateCamera(motionMode, delaySec) {
-  if (motionMode === 'instant') {
-    cam.scale = cam.targetScale;
-    cam.x = cam.targetX;
-    cam.y = cam.targetY;
-    return;
-  }
-
-  if (motionMode === 'spring') {
-    const stiffness = 0.14;
-    const damping = 0.72;
-    cam.velScale = (cam.velScale + (cam.targetScale - cam.scale) * stiffness) * damping;
-    cam.scale += cam.velScale;
-    cam.velX = (cam.velX + (cam.targetX - cam.x) * stiffness) * damping;
-    cam.x += cam.velX;
-    cam.velY = (cam.velY + (cam.targetY - cam.y) * stiffness) * damping;
-    cam.y += cam.velY;
-    return;
-  }
-
-  // Time-based exact interpolation for 'snappy', 'linear', and 'smooth'
-  const now = performance.now();
-  const elapsed = now - cam.moveStartTime;
-  const rawT = cam.moveDuration > 0 ? Math.min(1, elapsed / cam.moveDuration) : 1;
-
-  let t = rawT;
-  if (motionMode === 'snappy') {
-    // Fast crisp move -> dead-stop lock (zero overshoot)
-    t = 1 - Math.pow(1 - rawT, 3);
-  } else if (motionMode === 'smooth') {
-    // Cinematic ease-in-out glide
-    t = rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
-  }
-  // 'linear' uses exact rawT (constant fixed speed)
-
-  cam.scale = cam.startScale + (cam.targetScale - cam.startScale) * t;
-  cam.x = cam.startX + (cam.targetX - cam.startX) * t;
-  cam.y = cam.startY + (cam.targetY - cam.startY) * t;
-}
-
 async function initMap() {
   try {
     const res = await fetch('./india_districts.json');
@@ -129,18 +25,9 @@ async function initMap() {
     const data = await res.json();
     processGeoData(data);
   } catch (e) {
-    document.getElementById('stateSelect').innerHTML = '<option value="">📂 ऊपर से JSON चुनें</option>';
-    drawPlaceholder();
+    document.getElementById('stateSelect').innerHTML = '<option value="">📂 ऊपर से Base JSON चुनें</option>';
+    startRenderLoop();
   }
-}
-
-function drawPlaceholder() {
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = 'bold 34px "Noto Sans Devanagari", Inter, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('ऊपर "📂 JSON" से मैप फाइल चुनें', canvas.width / 2, canvas.height / 2);
 }
 
 document.getElementById('jsonUpload').addEventListener('change', (e) => {
@@ -160,13 +47,10 @@ document.getElementById('jsonUpload').addEventListener('change', (e) => {
 function detectHierarchy(properties, idx, fileName = '') {
   const p = properties || {};
   const keys = Object.keys(p);
-
   const findVal = (candidates) => {
     for (const c of candidates) {
       const exact = keys.find(k => k.toLowerCase() === c.toLowerCase());
-      if (exact && p[exact] !== null && String(p[exact]).trim() !== '') {
-        return String(p[exact]).trim();
-      }
+      if (exact && p[exact] !== null && String(p[exact]).trim() !== '') return String(p[exact]).trim();
     }
     return null;
   };
@@ -178,33 +62,17 @@ function detectHierarchy(properties, idx, fileName = '') {
   const stateName = findVal(['ST_NM', 'STATE', 'STATENAME', 'NAME_1', 'ST_NAME']);
   const genericName = findVal(['NAME', 'TITLE', 'LABEL', 'ID']);
 
-  let layerType = 'जिले';
-  let itemName = '';
-  let parentGroup = '';
-
-  if (villageName) {
-    layerType = 'गाँव';
-    itemName = villageName;
-    parentGroup = tehsilName || distName || stateName || fileName || 'Selected Area';
-  } else if (acName) {
-    layerType = 'विधानसभा क्षेत्र';
-    itemName = acName;
-    parentGroup = distName || stateName || fileName || 'Assembly Map';
-  } else if (tehsilName) {
-    layerType = 'तहसीलें';
-    itemName = tehsilName;
-    parentGroup = distName || stateName || fileName || 'Tehsil Map';
-  } else if (distName && stateName && distName.toLowerCase() !== stateName.toLowerCase()) {
-    layerType = 'जिले';
-    itemName = distName;
-    parentGroup = stateName;
-  } else {
-    layerType = 'क्षेत्र';
-    itemName = distName || genericName || `Area ${idx + 1}`;
-    parentGroup = stateName || fileName.replace(/\.(json|geojson|topojson)$/i, '') || 'Custom Map';
+  if (villageName) return { parentGroup: tehsilName || distName || stateName || fileName || 'Villages', itemName: villageName, layerType: 'गाँव' };
+  if (acName) return { parentGroup: distName || stateName || fileName || 'Assembly', itemName: acName, layerType: 'विधानसभा क्षेत्र' };
+  if (tehsilName) return { parentGroup: distName || stateName || fileName || 'Tehsils', itemName: tehsilName, layerType: 'तहसीलें' };
+  if (distName && stateName && distName.toLowerCase() !== stateName.toLowerCase()) {
+    return { parentGroup: stateName, itemName: distName, layerType: 'जिले' };
   }
-
-  return { parentGroup, itemName, layerType };
+  return {
+    parentGroup: stateName || fileName.replace(/\.(json|geojson|topojson)$/i, '') || 'Custom Map',
+    itemName: distName || genericName || `Area ${idx + 1}`,
+    layerType: 'क्षेत्र'
+  };
 }
 
 function processGeoData(data, fileName = '') {
@@ -213,21 +81,14 @@ function processGeoData(data, fileName = '') {
     const firstKey = Object.keys(data.objects)[0];
     geojson = topojson.feature(data, data.objects[firstKey]);
   }
-  allFeatures = geojson.features || [];
+  const features = geojson.features || [];
   stateGroups = {};
 
-  allFeatures.forEach((f, idx) => {
+  features.forEach((f, idx) => {
     const { parentGroup, itemName, layerType } = detectHierarchy(f.properties, idx, fileName);
     const centroid = d3.geoCentroid(f);
-    if (!stateGroups[parentGroup]) {
-      stateGroups[parentGroup] = { layerType, items: [] };
-    }
-    stateGroups[parentGroup].items.push({
-      feature: f,
-      origName: itemName,
-      lon: centroid[0],
-      lat: centroid[1]
-    });
+    if (!stateGroups[parentGroup]) stateGroups[parentGroup] = { layerType, items: [] };
+    stateGroups[parentGroup].items.push({ feature: f, origName: itemName, lon: centroid[0], lat: centroid[1] });
   });
 
   const stateSelect = document.getElementById('stateSelect');
@@ -241,7 +102,6 @@ function processGeoData(data, fileName = '') {
   const defaultGrp =
     groups.find(g => /jaunpur/i.test(g)) ||
     groups.find(g => /uttar pradesh/i.test(g)) ||
-    groups.find(g => /madhya pradesh/i.test(g)) ||
     groups[0];
 
   if (defaultGrp) {
@@ -256,8 +116,7 @@ function selectGroup(groupName) {
   const grpObj = stateGroups[groupName] || { layerType: 'जिले', items: [] };
   currentLayerType = grpObj.layerType;
 
-  const hiParent = getHindiStateName(groupName);
-  document.getElementById('stateTitleInput').value = `${hiParent} के ${currentLayerType}`;
+  document.getElementById('stateTitleInput').value = `${getHindiStateName(groupName)} के ${currentLayerType}`;
 
   stateDistricts = grpObj.items.map((item, i) => ({
     uid: `dist-${i}-${Math.random().toString(36).slice(2, 6)}`,
@@ -272,15 +131,8 @@ function selectGroup(groupName) {
   }));
 
   sortDistricts('smart-west', false);
-
   activeZoomIndex = -1;
-  cam = {
-    scale: 1, x: 0, y: 0,
-    startScale: 1, startX: 0, startY: 0,
-    targetScale: 1, targetX: 0, targetY: 0,
-    velScale: 0, velX: 0, velY: 0,
-    moveStartTime: 0, moveDuration: 180
-  };
+  window.MapRenderer.resetCamera();
   renderUILists();
   startRenderLoop();
 }
@@ -288,7 +140,6 @@ function selectGroup(groupName) {
 function buildNearestNeighborOrder(items, startMode) {
   if (items.length <= 1) return items;
   const pool = [...items];
-
   pool.sort((a, b) => {
     if (startMode === 'smart-west') return (a.lon - b.lon) * 2.5 + (b.lat - a.lat);
     if (startMode === 'smart-east') return (b.lon - a.lon) * 2.5 + (b.lat - a.lat);
@@ -300,20 +151,11 @@ function buildNearestNeighborOrder(items, startMode) {
     const curr = ordered[ordered.length - 1];
     let bestIdx = 0;
     let bestScore = Infinity;
-
     for (let i = 0; i < pool.length; i++) {
       const cand = pool[i];
       const dist = Math.hypot(cand.lon - curr.lon, cand.lat - curr.lat);
-      let dirBias = 0;
-      if (startMode === 'smart-west') dirBias = -cand.lon * 0.18;
-      else if (startMode === 'smart-east') dirBias = cand.lon * 0.18;
-      else dirBias = cand.lat * 0.18;
-
-      const score = dist + dirBias;
-      if (score < bestScore) {
-        bestScore = score;
-        bestIdx = i;
-      }
+      const dirBias = startMode === 'smart-west' ? -cand.lon * 0.18 : (startMode === 'smart-east' ? cand.lon * 0.18 : cand.lat * 0.18);
+      if (dist + dirBias < bestScore) { bestScore = dist + dirBias; bestIdx = i; }
     }
     ordered.push(pool.splice(bestIdx, 1)[0]);
   }
@@ -321,13 +163,9 @@ function buildNearestNeighborOrder(items, startMode) {
 }
 
 function sortDistricts(mode, rerender = true) {
-  if (mode.startsWith('smart-')) {
-    stateDistricts = buildNearestNeighborOrder(stateDistricts, mode);
-  } else if (mode === 'west-east') {
-    stateDistricts.sort((a, b) => a.lon - b.lon);
-  } else if (mode === 'alpha') {
-    stateDistricts.sort((a, b) => a.label.localeCompare(b.label, 'hi'));
-  }
+  if (mode.startsWith('smart-')) stateDistricts = buildNearestNeighborOrder(stateDistricts, mode);
+  else if (mode === 'west-east') stateDistricts.sort((a, b) => a.lon - b.lon);
+  else if (mode === 'alpha') stateDistricts.sort((a, b) => a.label.localeCompare(b.label, 'hi'));
   stateDistricts.forEach((d, idx) => { d.color = PALETTE[idx % PALETTE.length]; });
   if (rerender) renderUILists();
 }
@@ -343,7 +181,6 @@ function renderUILists() {
   const listEl = document.getElementById('districtList');
   const chipsEl = document.getElementById('chipsBar');
   document.getElementById('distCount').textContent = `${stateDistricts.length} ${currentLayerType}`;
-
   listEl.innerHTML = '';
   chipsEl.innerHTML = '';
 
@@ -352,22 +189,19 @@ function renderUILists() {
     row.className = `dist-row ${d.revealed ? 'revealed' : ''}`;
     row.draggable = true;
     row.id = `row-${d.uid}`;
-
     row.innerHTML = `
-      <span class="drag-handle" title="खींचकर क्रम बदलें">☰</span>
+      <span class="drag-handle">☰</span>
       <span class="dist-num">${idx + 1}.</span>
-      <input type="color" class="dist-color" value="${d.color}" title="रंग बदलें">
-      <input type="text" value="${d.label}" placeholder="हिंदी नाम">
+      <input type="color" class="dist-color" value="${d.color}">
+      <input type="text" value="${d.label}">
       <div class="move-btns">
-        <button class="mini-btn up-btn" title="ऊपर ले जाएं">↑</button>
-        <button class="mini-btn down-btn" title="नीचे ले जाएं">↓</button>
+        <button class="mini-btn up-btn">↑</button>
+        <button class="mini-btn down-btn">↓</button>
         <button class="mini-btn toggle-btn">${d.revealed ? '✓' : '+'}</button>
       </div>
     `;
 
-    row.querySelector('input[type="color"]').addEventListener('input', (e) => {
-      d.color = e.target.value;
-    });
+    row.querySelector('input[type="color"]').addEventListener('input', (e) => { d.color = e.target.value; });
     row.querySelector('input[type="text"]').addEventListener('input', (e) => {
       d.label = e.target.value;
       const chip = document.getElementById(`chip-${d.uid}`);
@@ -377,10 +211,7 @@ function renderUILists() {
     row.querySelector('.down-btn').addEventListener('click', () => moveDistrict(idx, idx + 1));
     row.querySelector('.toggle-btn').addEventListener('click', () => toggleDistrict(idx));
 
-    row.addEventListener('dragstart', (e) => {
-      row.classList.add('dragging');
-      e.dataTransfer.setData('text/plain', idx);
-    });
+    row.addEventListener('dragstart', (e) => { row.classList.add('dragging'); e.dataTransfer.setData('text/plain', idx); });
     row.addEventListener('dragend', () => row.classList.remove('dragging'));
     row.addEventListener('dragover', (e) => e.preventDefault());
     row.addEventListener('drop', (e) => {
@@ -388,7 +219,6 @@ function renderUILists() {
       const fromIdx = parseInt(e.dataTransfer.getData('text/plain'), 10);
       if (!isNaN(fromIdx)) moveDistrict(fromIdx, idx);
     });
-
     listEl.appendChild(row);
 
     const chip = document.createElement('div');
@@ -419,9 +249,6 @@ function revealDistrict(idx, focusCam = true) {
   d.revealed = true;
   activeZoomIndex = focusCam ? idx : -1;
   updateRowUI(d);
-
-  if (window.soundFX) window.soundFX.playDistrictPop(idx);
-
   const chip = document.getElementById(`chip-${d.uid}`);
   if (chip) chip.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
 }
@@ -440,59 +267,68 @@ function revealNext() {
   const nextIdx = stateDistricts.findIndex(d => !d.revealed);
   if (nextIdx === -1) {
     activeZoomIndex = -1;
-    if (window.soundFX) window.soundFX.playWhoosh();
     return false;
   }
   revealDistrict(nextIdx, true);
   return true;
 }
 
-function clearMapOnly() {
-  stateDistricts.forEach(d => {
-    d.revealed = false;
-    d.uplift = 0;
-    updateRowUI(d);
-  });
-  activeZoomIndex = -1;
-  cam = {
-    scale: 1, x: 0, y: 0,
-    startScale: 1, startX: 0, startY: 0,
-    targetScale: 1, targetX: 0, targetY: 0,
-    velScale: 0, velX: 0, velY: 0,
-    moveStartTime: 0, moveDuration: 180
-  };
-}
-
 function resetAll() {
   stopAutoPlay();
-  if (window.soundFX) window.soundFX.stopBGM();
-  clearMapOnly();
+  stateDistricts.forEach(d => { d.revealed = false; d.uplift = 0; updateRowUI(d); });
+  activeZoomIndex = -1;
+  window.MapRenderer.resetCamera();
+  if (window.overlayManager) window.overlayManager.showAllInstant();
 }
 
-async function startAutoPlay(onCompleteCallback = null) {
+function startAutoPlay(onCompleteCallback = null) {
   if (isPlaying) { stopAutoPlay(); return; }
-  if (stateDistricts.every(d => d.revealed)) clearMapOnly();
+  resetAll();
 
+  const sceneOrder = document.getElementById('sceneOrderSelect').value;
+  const delayMs = Math.max(200, parseFloat(document.getElementById('delayInput').value || 0.7) * 1000);
   isPlaying = true;
   document.getElementById('playBtn').textContent = '⏸ Pause';
 
-  // Ensure BGM starts cleanly after resetting map
-  if (window.soundFX) await window.soundFX.startBGM();
+  const runBaseSequence = (afterBaseDone) => {
+    revealNext();
+    playTimer = setInterval(() => {
+      const hasMore = revealNext();
+      if (!hasMore) {
+        clearInterval(playTimer);
+        if (afterBaseDone) afterBaseDone();
+      }
+    }, delayMs);
+  };
 
-  const delayMs = Math.max(200, parseFloat(document.getElementById('delayInput').value || 0.7) * 1000);
-
-  revealNext();
-
-  playTimer = setInterval(() => {
-    const hasMore = revealNext();
-    if (!hasMore) {
+  if (sceneOrder === 'lines-only') {
+    window.overlayManager.resetAnimations();
+    window.overlayManager.playSequence(1400, () => {
       stopAutoPlay();
+      if (onCompleteCallback) setTimeout(onCompleteCallback, 1600);
+    });
+  } else if (sceneOrder === 'lines-first') {
+    window.overlayManager.resetAnimations();
+    window.overlayManager.playSequence(1300, () => {
+      if (!isPlaying) return;
+      runBaseSequence(() => {
+        stopAutoPlay();
+        if (onCompleteCallback) setTimeout(onCompleteCallback, 1800);
+      });
+    });
+  } else {
+    // Default: Base regions reveal first, then zoom out & animate Rivers -> Railways -> Highways!
+    window.overlayManager.resetAnimations();
+    runBaseSequence(() => {
       setTimeout(() => {
-        if (window.soundFX) window.soundFX.stopBGM();
-        if (onCompleteCallback) onCompleteCallback();
-      }, 2000);
-    }
-  }, delayMs);
+        if (!isPlaying) return;
+        window.overlayManager.playSequence(1300, () => {
+          stopAutoPlay();
+          if (onCompleteCallback) setTimeout(onCompleteCallback, 1800);
+        });
+      }, 450);
+    });
+  }
 }
 
 function stopAutoPlay() {
@@ -503,294 +339,27 @@ function stopAutoPlay() {
 
 function startRenderLoop() {
   if (animFrameId) cancelAnimationFrame(animFrameId);
-  function loop() {
-    drawScene();
+  const loop = () => {
+    const fontScaleVal = document.getElementById('fontScaleSelect').value;
+    window.MapRenderer.render(canvas, ctx, {
+      districts: stateDistricts,
+      activeZoomIndex,
+      currentGroup,
+      currentLayerType,
+      ui: {
+        theme: document.getElementById('themeSelect').value,
+        maxZoom: parseFloat(document.getElementById('zoomRange').value || 1.9),
+        motionMode: document.getElementById('motionTypeSelect').value,
+        delaySec: parseFloat(document.getElementById('delayInput').value || 0.7),
+        upliftEnabled: document.getElementById('upliftSelect').value === 'on',
+        surfaceMode: document.getElementById('mapSurfaceSelect').value,
+        userFontMult: fontScaleVal === 'small' ? 0.85 : (fontScaleVal === 'large' ? 1.15 : 1.0),
+        headerTitle: document.getElementById('stateTitleInput').value
+      }
+    });
     animFrameId = requestAnimationFrame(loop);
-  }
-  loop();
-}
-
-function getBestLabelPoint(feature, path) {
-  if (feature.geometry.type === 'MultiPolygon') {
-    let bestPoly = null;
-    let maxArea = -1;
-    feature.geometry.coordinates.forEach(coords => {
-      const poly = { type: 'Polygon', coordinates: coords };
-      const area = d3.geoArea(poly);
-      if (area > maxArea) { maxArea = area; bestPoly = poly; }
-    });
-    if (bestPoly) {
-      return {
-        centroid: path.centroid(bestPoly),
-        bounds: path.bounds(bestPoly)
-      };
-    }
-  }
-  return {
-    centroid: path.centroid(feature),
-    bounds: path.bounds(feature)
   };
-}
-
-function getWrappedLines(text, maxWidth) {
-  const words = text.trim().split(/\s+/);
-  if (words.length <= 1 || ctx.measureText(text).width <= maxWidth) {
-    return [text];
-  }
-  if (words.length === 2) {
-    return [words[0], words[1]];
-  }
-  const mid = Math.ceil(words.length / 2);
-  return [words.slice(0, mid).join(' '), words.slice(mid).join(' ')];
-}
-
-function shadeColor(hex, percent) {
-  const num = parseInt(hex.replace('#', ''), 16);
-  const amt = Math.round(2.55 * percent);
-  const R = Math.max(0, Math.min(255, (num >> 16) + amt));
-  const G = Math.max(0, Math.min(255, ((num >> 8) & 0x00FF) + amt));
-  const B = Math.max(0, Math.min(255, (num & 0x0000FF) + amt));
-  return `#${(0x1000000 + R * 0x10000 + G * 0x100 + B).toString(16).slice(1)}`;
-}
-
-function drawScene() {
-  const W = canvas.width;
-  const H = canvas.height;
-  const theme = document.getElementById('themeSelect').value;
-  const maxZoom = parseFloat(document.getElementById('zoomRange').value || 1.9);
-  const motionMode = document.getElementById('motionTypeSelect').value;
-  const delaySec = parseFloat(document.getElementById('delayInput').value || 0.7);
-  const upliftEnabled = document.getElementById('upliftSelect').value === 'on';
-  const surfaceMode = document.getElementById('mapSurfaceSelect').value;
-  const fontScaleVal = document.getElementById('fontScaleSelect').value;
-  const userFontMult = fontScaleVal === 'small' ? 0.85 : (fontScaleVal === 'large' ? 1.15 : 1.0);
-
-  // 1. Background
-  ctx.fillStyle = theme === 'dark' ? '#0b1120' : (theme === 'cream' ? '#fcf7ec' : '#f8fafc');
-  ctx.fillRect(0, 0, W, H);
-
-  ctx.strokeStyle = theme === 'dark' ? 'rgba(255,255,255,0.035)' : 'rgba(15,23,42,0.045)';
-  ctx.lineWidth = 1;
-  for (let x = 0; x < W; x += 90) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
-  for (let y = 0; y < H; y += 90) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
-
-  if (!stateDistricts.length) return;
-
-  const collection = { type: 'FeatureCollection', features: stateDistricts.map(d => d.feature) };
-  const padX = W * 0.07;
-  const padTop = H * 0.15;
-  const padBot = H * 0.10;
-
-  const projection = d3.geoMercator().fitExtent([[padX, padTop], [W - padX, H - padBot]], collection);
-  const path = d3.geoPath(projection, ctx);
-
-  // 2. Camera Target & Motion Duration Setup
-  const moveDur =
-    motionMode === 'snappy' ? Math.min(200, Math.max(100, delaySec * 280)) :
-    motionMode === 'linear' ? Math.max(180, delaySec * 850) :
-    Math.min(550, Math.max(240, delaySec * 650));
-
-  if (activeZoomIndex >= 0 && stateDistricts[activeZoomIndex] && maxZoom > 1.01) {
-    const activeDist = stateDistricts[activeZoomIndex];
-    const { centroid } = getBestLabelPoint(activeDist.feature, path);
-
-    if (!isNaN(centroid[0])) {
-      const desiredX = (W / 2 - centroid[0]) * maxZoom;
-      const desiredY = (H / 2 - centroid[1]) * maxZoom;
-
-      const screenX = W / 2 + (centroid[0] - W / 2) * cam.targetScale + cam.targetX;
-      const screenY = H / 2 + (centroid[1] - H / 2) * cam.targetScale + cam.targetY;
-      const inSafeZone =
-        Math.abs(cam.targetScale - maxZoom) < 0.01 &&
-        Math.abs(screenX - W / 2) < W * 0.17 &&
-        Math.abs(screenY - H / 2) < H * 0.17;
-
-      if (!inSafeZone) {
-        setCameraTarget(maxZoom, desiredX, desiredY, moveDur);
-      }
-    }
-  } else {
-    setCameraTarget(1, 0, 0, 420);
-  }
-
-  updateCamera(motionMode, delaySec);
-
-  ctx.save();
-  ctx.translate(W / 2 + cam.x, H / 2 + cam.y);
-  ctx.scale(cam.scale, cam.scale);
-
-  if (surfaceMode === '3d-tilt') {
-    ctx.scale(1, 0.86);
-    ctx.transform(1, 0, -0.06, 1, 0, 0);
-  }
-  ctx.translate(-W / 2, -H / 2);
-
-  // 3. Base Drop Shadow
-  ctx.save();
-  ctx.translate(0, 14 / cam.scale);
-  stateDistricts.forEach(d => {
-    ctx.beginPath();
-    path(d.feature);
-    ctx.fillStyle = theme === 'dark' ? 'rgba(0,0,0,0.55)' : 'rgba(15,23,42,0.18)';
-    ctx.fill();
-  });
-  ctx.restore();
-
-  // 4. Base Unrevealed Outline
-  stateDistricts.forEach(d => {
-    ctx.beginPath();
-    path(d.feature);
-    ctx.fillStyle = theme === 'dark' ? '#1e293b' : '#e2e8f0';
-    ctx.fill();
-    ctx.strokeStyle = theme === 'dark' ? '#334155' : '#94a3b8';
-    ctx.lineWidth = 1.4 / cam.scale;
-    ctx.stroke();
-  });
-
-  // 5. Update 3D Key-Cap Uplift State
-  const activeDistObj = activeZoomIndex >= 0 ? stateDistricts[activeZoomIndex] : null;
-  stateDistricts.forEach(d => {
-    const targetUplift = (upliftEnabled && activeDistObj === d) ? 1 : 0;
-    d.uplift += (targetUplift - d.uplift) * 0.24;
-  });
-
-  // 6. Settled Revealed Districts
-  stateDistricts.forEach(d => {
-    if (!d.revealed || d === activeDistObj) return;
-    drawSingleDistrict(d, path, surfaceMode, false);
-  });
-
-  // 7. Active Lifted 3D District on Top
-  if (activeDistObj && activeDistObj.revealed) {
-    drawSingleDistrict(activeDistObj, path, surfaceMode, true);
-  }
-
-  // 8. Clean Labels (White Halo + Bold ONLY for Active Focus, Clean Normal Font for Settled)
-  const uniformBaseFont = Math.min(W, H) * 0.0165 * userFontMult;
-
-  stateDistricts.forEach(d => {
-    if (!d.revealed) return;
-    const { centroid, bounds } = getBestLabelPoint(d.feature, path);
-    if (isNaN(centroid[0])) return;
-
-    const isCurrent = (activeDistObj === d);
-    const liftY = -d.uplift * (18 / cam.scale);
-    const scaleBoost = isCurrent ? (1.16 + d.uplift * 0.08) : 0.96;
-    const fontWeight = isCurrent ? '800' : '500';
-
-    const polyW = Math.max(16, (bounds[1][0] - bounds[0][0]) * 0.85);
-    const polyH = Math.max(14, (bounds[1][1] - bounds[0][1]) * 0.80);
-    const text = d.label || d.origName;
-
-    let fontSize = uniformBaseFont * scaleBoost;
-    ctx.font = `${fontWeight} ${fontSize}px "Noto Sans Devanagari", Inter, sans-serif`;
-
-    const lines = getWrappedLines(text, polyW);
-    const maxLineW = Math.max(...lines.map(l => ctx.measureText(l).width));
-    const totalTextH = lines.length * fontSize * 1.12;
-
-    const widthRatio = polyW / Math.max(1, maxLineW);
-    const heightRatio = polyH / Math.max(1, totalTextH);
-    const fitRatio = Math.min(1, widthRatio, heightRatio);
-
-    if (fitRatio < 1) {
-      fontSize = Math.max(uniformBaseFont * 0.68, fontSize * fitRatio);
-      ctx.font = `${fontWeight} ${fontSize}px "Noto Sans Devanagari", Inter, sans-serif`;
-    }
-
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-
-    const lineHeight = fontSize * 1.15;
-    const startY = (centroid[1] + liftY) - ((lines.length - 1) * lineHeight) / 2;
-
-    lines.forEach((line, i) => {
-      const yPos = startY + i * lineHeight;
-
-      if (isCurrent) {
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.98)';
-        ctx.lineWidth = Math.max(2.6, fontSize * 0.26);
-        ctx.strokeText(line, centroid[0], yPos);
-      }
-
-      ctx.fillStyle = '#090d16';
-      ctx.fillText(line, centroid[0], yPos);
-    });
-  });
-
-  ctx.restore();
-
-  // 9. Top & Bottom Fixed Overlays
-  const headerTitle = document.getElementById('stateTitleInput').value || currentGroup;
-  ctx.save();
-  ctx.fillStyle = theme === 'dark' ? 'rgba(11, 17, 32, 0.84)' : 'rgba(248, 250, 252, 0.86)';
-  ctx.fillRect(0, 0, W, H * 0.12);
-
-  ctx.font = `800 ${Math.round(W * 0.042)}px "Noto Sans Devanagari", Inter, sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.fillStyle = theme === 'dark' ? '#f8fafc' : '#0f172a';
-  ctx.fillText(headerTitle, W / 2, H * 0.072);
-
-  ctx.fillStyle = '#3b82f6';
-  ctx.fillRect(W / 2 - 65, H * 0.092, 130, 5);
-
-  const revealedCount = stateDistricts.filter(d => d.revealed).length;
-  const counterText = `${revealedCount} / ${stateDistricts.length} ${currentLayerType}`;
-  ctx.font = `700 ${Math.round(W * 0.025)}px "Noto Sans Devanagari", Inter, sans-serif`;
-  ctx.fillStyle = theme === 'dark' ? 'rgba(248,250,252,0.85)' : 'rgba(15,23,42,0.75)';
-  ctx.fillText(counterText, W / 2, H * 0.96);
-  ctx.restore();
-}
-
-function drawSingleDistrict(d, path, surfaceMode, isActive) {
-  const { centroid } = getBestLabelPoint(d.feature, path);
-  const liftAmount = d.uplift * (18 / cam.scale);
-  const scaleBoost = 1 + d.uplift * 0.08;
-
-  ctx.save();
-  if (!isNaN(centroid[0]) && d.uplift > 0.005) {
-    ctx.translate(centroid[0], centroid[1] - liftAmount);
-    ctx.scale(scaleBoost, scaleBoost);
-    ctx.translate(-centroid[0], -centroid[1]);
-  }
-
-  if (d.uplift > 0.02) {
-    ctx.save();
-    ctx.translate(0, liftAmount * 1.35);
-    ctx.beginPath();
-    path(d.feature);
-    ctx.fillStyle = `rgba(0, 0, 0, ${0.48 * d.uplift})`;
-    ctx.fill();
-    ctx.restore();
-
-    const steps = 5;
-    const wallColor = shadeColor(d.color, -32);
-    for (let s = steps; s >= 1; s--) {
-      ctx.save();
-      ctx.translate(0, (liftAmount * 0.65 * s) / steps);
-      ctx.beginPath();
-      path(d.feature);
-      ctx.fillStyle = wallColor;
-      ctx.fill();
-      ctx.restore();
-    }
-  }
-
-  ctx.beginPath();
-  path(d.feature);
-  ctx.fillStyle = d.color;
-  ctx.fill();
-
-  if (surfaceMode === 'terrain') {
-    ctx.fillStyle = getTerrainPattern();
-    ctx.fill();
-  }
-
-  ctx.strokeStyle = isActive && d.uplift > 0.1 ? '#ffffff' : '#0f172a';
-  ctx.lineWidth = (isActive ? 3.2 : 1.5) / cam.scale;
-  ctx.stroke();
-  ctx.restore();
+  loop();
 }
 
 async function exportVideo() {
@@ -803,25 +372,10 @@ async function exportVideo() {
   exportBtn.disabled = true;
   recBadge.style.display = 'flex';
 
-  const videoStream = canvas.captureStream(30);
-  let audioTracks = [];
-  if (window.soundFX) {
-    audioTracks = window.soundFX.getRecordableStream().getAudioTracks();
-  }
-
-  const combinedStream = new MediaStream([
-    ...videoStream.getVideoTracks(),
-    ...audioTracks
-  ]);
-
-  const mimeTypes = [
-    'video/mp4;codecs=avc1,mp4a.40.2',
-    'video/mp4',
-    'video/webm;codecs=vp9,opus',
-    'video/webm'
-  ];
+  const stream = canvas.captureStream(30);
+  const mimeTypes = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
   const mimeType = mimeTypes.find(m => MediaRecorder.isTypeSupported(m)) || '';
-  const recorder = new MediaRecorder(combinedStream, mimeType ? { mimeType, videoBitsPerSecond: 8000000 } : {});
+  const recorder = new MediaRecorder(stream, mimeType ? { mimeType, videoBitsPerSecond: 8000000 } : {});
   const chunks = [];
 
   recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
@@ -831,7 +385,7 @@ async function exportVideo() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${currentGroup.replace(/\s+/g, '_')}_3D_Reel.${ext}`;
+    a.download = `${currentGroup.replace(/\s+/g, '_')}_Scene_Reel.${ext}`;
     a.click();
     URL.revokeObjectURL(url);
 
@@ -845,10 +399,39 @@ async function exportVideo() {
     startAutoPlay(() => {
       if (recorder.state !== 'inactive') recorder.stop();
     });
-  }, 650);
+  }, 600);
 }
 
-// UI Bindings
+// Overlay Uploads & Controls
+function bindOverlayUpload(inputId, type, labelId, prefix) {
+  document.getElementById(inputId).addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const count = window.overlayManager.loadGeoJSON(type, JSON.parse(ev.target.result));
+        document.getElementById(labelId).textContent = `${prefix} (${count})`;
+      } catch {
+        alert('सही GeoJSON फाइल चुनें!');
+      }
+    };
+    reader.readAsText(file);
+  });
+}
+bindOverlayUpload('upRiver', 'river', 'lblRiver', 'नदी मार्ग');
+bindOverlayUpload('upRail', 'rail', 'lblRail', 'रेलमार्ग');
+bindOverlayUpload('upHighway', 'highway', 'lblHighway', 'हाईवे मार्ग');
+
+document.getElementById('chkRiver').addEventListener('change', (e) => { window.overlayManager.layers.river.visible = e.target.checked; });
+document.getElementById('chkRail').addEventListener('change', (e) => { window.overlayManager.layers.rail.visible = e.target.checked; });
+document.getElementById('chkHighway').addEventListener('change', (e) => { window.overlayManager.layers.highway.visible = e.target.checked; });
+document.getElementById('playOverlaysBtn').addEventListener('click', () => {
+  window.overlayManager.resetAnimations();
+  window.overlayManager.playSequence(1400);
+});
+
+// Core UI Bindings
 document.getElementById('stateSelect').addEventListener('change', (e) => selectGroup(e.target.value));
 document.getElementById('playBtn').addEventListener('click', () => startAutoPlay());
 document.getElementById('nextBtn').addEventListener('click', () => { stopAutoPlay(); revealNext(); });
@@ -857,40 +440,6 @@ document.getElementById('exportBtn').addEventListener('click', exportVideo);
 
 document.getElementById('zoomRange').addEventListener('input', (e) => {
   document.getElementById('zoomValLabel').textContent = `${parseFloat(e.target.value).toFixed(1)}x`;
-});
-
-document.getElementById('testAudioBtn').addEventListener('click', async () => {
-  if (!window.soundFX) return;
-  await window.soundFX.playDistrictPop(3);
-  if (window.soundFX.bgmBuffer) {
-    await window.soundFX.startBGM();
-    setTimeout(() => window.soundFX.stopBGM(), 2000);
-  }
-});
-
-document.getElementById('sfxStyleSelect').addEventListener('change', (e) => {
-  const val = e.target.value;
-  if (!window.soundFX) return;
-  if (val === 'off') {
-    window.soundFX.sfxEnabled = false;
-  } else {
-    window.soundFX.sfxEnabled = true;
-    window.soundFX.sfxStyle = val;
-    window.soundFX.playDistrictPop(2);
-  }
-});
-
-document.getElementById('bgmUpload').addEventListener('change', async (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
-  document.getElementById('bgmNameLabel').textContent = file.name.slice(0, 16);
-  if (window.soundFX) await window.soundFX.loadCustomBGM(file);
-});
-
-document.getElementById('bgmVolRange').addEventListener('input', (e) => {
-  const vol = parseFloat(e.target.value);
-  document.getElementById('bgmVolLabel').textContent = `${Math.round(vol * 100)}%`;
-  if (window.soundFX) window.soundFX.setBGMVolume(vol);
 });
 
 document.querySelectorAll('.sort-btn').forEach(btn => {
