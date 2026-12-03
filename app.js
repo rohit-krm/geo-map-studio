@@ -11,7 +11,7 @@ const PALETTE = [
 let allFeatures = [];
 let stateGroups = {};
 let currentGroup = '';
-let currentLayerType = 'जिला'; // Auto-detected: जिला / तहसील / विधानसभा / गाँव / क्षेत्र
+let currentLayerType = 'जिले';
 let stateDistricts = [];
 let activeZoomIndex = -1;
 let playTimer = null;
@@ -113,7 +113,6 @@ document.getElementById('jsonUpload').addEventListener('change', (e) => {
   reader.readAsText(file);
 });
 
-// Universal Property Detector (Works for States->Districts, District->Tehsils, Assembly, or Villages!)
 function detectHierarchy(properties, idx, fileName = '') {
   const p = properties || {};
   const keys = Object.keys(p);
@@ -128,7 +127,6 @@ function detectHierarchy(properties, idx, fileName = '') {
     return null;
   };
 
-  // Detect item name (Village -> Assembly -> Tehsil -> District -> Generic)
   const villageName = findVal(['VILLAGE', 'VILL_NAME', 'V_NAME', 'GP_NAME', 'NAME_4', 'TV_NAME']);
   const acName = findVal(['AC_NAME', 'CONSTITUENCY', 'ASSEMBLY', 'PC_NAME']);
   const tehsilName = findVal(['SUB_DIST', 'SUBDIST', 'TEHSIL', 'TALUK', 'TALUKA', 'MANDAL', 'BLOCK', 'NAME_3', 'SDT_NAME']);
@@ -372,7 +370,6 @@ function revealDistrict(idx, focusCam = true) {
   activeZoomIndex = focusCam ? idx : -1;
   updateRowUI(d);
 
-  // Safe audio trigger (never blocks animation even if soundFX fails)
   try {
     if (window.soundFX) window.soundFX.playDistrictPop(idx);
   } catch (e) {}
@@ -657,7 +654,6 @@ function drawScene() {
       const yPos = startY + i * lineHeight;
 
       if (isCurrent) {
-        // White border ONLY on the currently focused district
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.98)';
         ctx.lineWidth = Math.max(2.6, fontSize * 0.26);
         ctx.strokeText(line, centroid[0], yPos);
@@ -667,6 +663,8 @@ function drawScene() {
       ctx.fillText(line, centroid[0], yPos);
     });
   });
+
+  ctx.restore();
 
   // 9. Top & Bottom Fixed Overlays
   const headerTitle = document.getElementById('stateTitleInput').value || currentGroup;
@@ -740,7 +738,6 @@ function drawSingleDistrict(d, path, surfaceMode, isActive) {
   ctx.restore();
 }
 
-// Export Video WITH Mixed Audio Track
 async function exportVideo() {
   if (isRecording || !stateDistricts.length) return;
   resetAll();
@@ -821,11 +818,11 @@ document.getElementById('sfxStyleSelect').addEventListener('change', (e) => {
   }
 });
 
-document.getElementById('bgmUpload').addEventListener('change', (e) => {
+document.getElementById('bgmUpload').addEventListener('change', async (e) => {
   const file = e.target.files[0];
   if (!file) return;
   document.getElementById('bgmNameLabel').textContent = file.name.slice(0, 16);
-  if (window.soundFX) window.soundFX.loadCustomBGM(file);
+  if (window.soundFX) await window.soundFX.loadCustomBGM(file);
 });
 
 document.getElementById('bgmVolRange').addEventListener('input', (e) => {
