@@ -8,7 +8,7 @@ const PALETTE = [
   '#3A86FF', '#FB5607', '#FFBE0B', '#06D6A0', '#9B5DE5'
 ];
 
-let activeTab = 'regions'; // 'regions' | 'railway' | 'river' | 'highway'
+let activeTab = 'regions';
 let stateGroups = {};
 let currentGroup = '';
 let currentLayerType = 'जिले';
@@ -171,6 +171,8 @@ function selectGroup(groupName) {
     feature: item.feature,
     origName: item.origName,
     label: transliterateToHindi(item.origName),
+    details: '',
+    photoImg: null,
     lon: item.lon,
     lat: item.lat,
     color: PALETTE[i % PALETTE.length],
@@ -225,6 +227,7 @@ function moveDistrict(fromIdx, toIdx) {
   renderRegionsUI();
 }
 
+// Render Region Rows with Photo Upload + Short Details Box
 function renderRegionsUI() {
   const listEl = document.getElementById('districtList');
   const chipsEl = document.getElementById('chipsBar');
@@ -235,26 +238,62 @@ function renderRegionsUI() {
   stateDistricts.forEach((d, idx) => {
     const row = document.createElement('div');
     row.className = `dist-row ${d.revealed ? 'revealed' : ''}`;
+    row.style.flexDirection = 'column';
+    row.style.alignItems = 'stretch';
     row.draggable = true;
     row.id = `row-${d.uid}`;
+
+    const hasPhoto = Boolean(d.photoImg);
     row.innerHTML = `
-      <span class="drag-handle">☰</span>
-      <span class="dist-num">${idx + 1}.</span>
-      <input type="color" class="dist-color" value="${d.color}">
-      <input type="text" value="${d.label}">
-      <div class="move-btns">
-        <button class="mini-btn up-btn">↑</button>
-        <button class="mini-btn down-btn">↓</button>
+      <div style="display:flex; align-items:center; gap:5px;">
+        <span class="drag-handle">☰</span>
+        <span class="dist-num">${idx + 1}.</span>
+        <input type="color" class="dist-color" value="${d.color}">
+        <input type="text" class="name-in" value="${d.label}" placeholder="क्षेत्र का नाम" style="flex:1; padding:4px 6px; font-size:12px; background:#0d1320;">
+        <label class="mini-btn" title="प्रत्याशी/स्थान की फोटो जोड़ें" style="background:${hasPhoto ? '#065f46' : '#1e293b'}; border-color:${hasPhoto ? '#10b981' : '#334155'}; padding:4px 7px; font-size:11px;">
+          📷
+          <input type="file" class="photo-in" accept="image/*" hidden>
+        </label>
+        ${hasPhoto ? `<button class="mini-btn clear-photo-btn" title="फोटो हटाएं" style="color:#f87171;">×</button>` : ''}
         <button class="mini-btn toggle-btn">${d.revealed ? '✓' : '+'}</button>
+      </div>
+      <div style="display:flex; align-items:center; gap:5px; padding-left:24px;">
+        <input type="text" class="detail-in" value="${d.details}" placeholder="📝 शॉर्ट डिटेल (जैसे: विधायक / पार्टी / खास बात)" style="flex:1; padding:4px 7px; font-size:11px; background:#0a0f1c; color:#cbd5e1;">
+        <button class="mini-btn up-btn" title="ऊपर">↑</button>
+        <button class="mini-btn down-btn" title="नीचे">↓</button>
       </div>
     `;
 
-    row.querySelector('input[type="color"]').addEventListener('input', (e) => { d.color = e.target.value; });
-    row.querySelector('input[type="text"]').addEventListener('input', (e) => {
+    row.querySelector('.dist-color').addEventListener('input', (e) => { d.color = e.target.value; });
+    row.querySelector('.name-in').addEventListener('input', (e) => {
       d.label = e.target.value;
       const chip = document.getElementById(`chip-${d.uid}`);
       if (chip) chip.textContent = `${idx + 1}. ${d.label || d.origName}`;
     });
+    row.querySelector('.detail-in').addEventListener('input', (e) => {
+      d.details = e.target.value;
+    });
+
+    row.querySelector('.photo-in').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const img = new Image();
+      img.onload = () => {
+        d.photoImg = img;
+        renderRegionsUI();
+        revealDistrict(idx, true);
+      };
+      img.src = URL.createObjectURL(file);
+    });
+
+    const clearBtn = row.querySelector('.clear-photo-btn');
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => {
+        d.photoImg = null;
+        renderRegionsUI();
+      });
+    }
+
     row.querySelector('.up-btn').addEventListener('click', () => moveDistrict(idx, idx - 1));
     row.querySelector('.down-btn').addEventListener('click', () => moveDistrict(idx, idx + 1));
     row.querySelector('.toggle-btn').addEventListener('click', () => toggleDistrict(idx));
@@ -394,7 +433,7 @@ function startPlayback(onCompleteCallback = null) {
     if (stateDistricts.every(d => d.revealed)) {
       stateDistricts.forEach(d => { d.revealed = false; d.uplift = 0; updateRowUI(d); });
     }
-    const delayMs = Math.max(150, parseFloat(document.getElementById('delayInput').value || 0.65) * 1000);
+    const delayMs = Math.max(250, parseFloat(document.getElementById('delayInput').value || 1.6) * 1000);
     revealNext();
     playTimer = setInterval(() => {
       const hasMore = revealNext();
@@ -428,12 +467,13 @@ function startRenderLoop() {
       currentGroup,
       currentLayerType,
       ui: {
-        zoomPower: parseFloat(document.getElementById('zoomPowerSelect').value || 2.5),
+        zoomPower: parseFloat(document.getElementById('zoomPowerRange').value || 2.6),
         headerTitle: document.getElementById('mainTitleInput').value,
         theme: document.getElementById('themeSelect').value,
         motionMode: document.getElementById('motionTypeSelect').value,
-        delaySec: parseFloat(document.getElementById('delayInput').value || 0.65),
-        upliftEnabled: document.getElementById('upliftSelect').value === 'on',
+        delaySec: parseFloat(document.getElementById('delayInput').value || 1.6),
+        useRegionSatellite: document.getElementById('chkRegionSatellite').checked,
+        cardTextStyle: document.getElementById('cardTextStyleSelect').value,
         routeSpeed: parseFloat(document.getElementById('routeSpeedSelect').value || 1.0),
         focusBehavior: document.getElementById('focusZoomBehavior').value,
         useSatellite: document.getElementById('chkRouteSatellite').checked,
@@ -495,11 +535,14 @@ document.getElementById('nextBtn').addEventListener('click', () => {
 document.getElementById('resetBtn').addEventListener('click', resetStudio);
 document.getElementById('exportBtn').addEventListener('click', exportVideo);
 
+document.getElementById('zoomPowerRange').addEventListener('input', (e) => {
+  document.getElementById('zoomPowerLabel').textContent = `${parseFloat(e.target.value).toFixed(1)}x`;
+});
+
 document.querySelectorAll('.sort-btn').forEach(btn => {
   btn.addEventListener('click', () => sortDistricts(btn.dataset.sort, true));
 });
 
-// Route GeoJSON Upload & Demo Reset
 document.getElementById('routeGeoUpload').addEventListener('change', (e) => {
   const file = e.target.files[0];
   if (!file) return;
