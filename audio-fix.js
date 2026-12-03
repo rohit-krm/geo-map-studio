@@ -2,8 +2,8 @@ class SoundEngine {
   constructor() {
     this.ctx = null;
     this.dest = null;
-    this.bgmElement = null;
-    this.bgmSource = null;
+    this.bgmBuffer = null;
+    this.bgmSourceNode = null;
     this.bgmGain = null;
     this.sfxEnabled = true;
     this.sfxStyle = 'pop'; // 'pop' | 'blip' | 'typewriter'
@@ -34,51 +34,60 @@ class SoundEngine {
     return new MediaStream();
   }
 
-  loadCustomBGM(file) {
+  // Decode MP3/WAV directly into Web Audio Buffer (Works 100% in Browser + Video Export!)
+  async loadCustomBGM(file) {
     try {
       this.init();
-      if (this.bgmElement) {
-        this.bgmElement.pause();
-        this.bgmElement.src = '';
-      }
-      const url = URL.createObjectURL(file);
-      this.bgmElement = new Audio(url);
-      this.bgmElement.loop = true;
+      const arrayBuffer = await file.arrayBuffer();
+      this.bgmBuffer = await this.ctx.decodeAudioData(arrayBuffer);
 
-      if (this.ctx && this.dest) {
-        this.bgmSource = this.ctx.createMediaElementSource(this.bgmElement);
-        this.bgmGain = this.ctx.createGain();
-        this.bgmGain.gain.value = this.bgmVolume;
-
-        this.bgmSource.connect(this.bgmGain);
-        this.bgmGain.connect(this.ctx.destination);
-        this.bgmGain.connect(this.dest);
-      }
+      // Play a quick 1.2s confirmation preview so user knows audio is ready
+      this.startBGM();
+      setTimeout(() => this.stopBGM(), 1200);
+      return true;
     } catch (e) {
-      console.warn('BGM load warning:', e);
+      console.error('Audio decode error:', e);
+      alert('यह ऑडियो फाइल सपोर्ट नहीं हुई, कृपया दूसरी MP3 फाइल चुनें।');
+      return false;
     }
   }
 
   setBGMVolume(vol) {
     this.bgmVolume = vol;
-    if (this.bgmGain) this.bgmGain.gain.value = vol;
+    if (this.bgmGain && this.ctx) {
+      this.bgmGain.gain.setValueAtTime(vol, this.ctx.currentTime);
+    }
   }
 
   startBGM() {
     try {
-      if (this.bgmElement) {
-        this.init();
-        this.bgmElement.currentTime = 0;
-        this.bgmElement.play().catch(() => {});
-      }
-    } catch (e) {}
+      if (!this.bgmBuffer) return;
+      this.init();
+      this.stopBGM();
+
+      this.bgmSourceNode = this.ctx.createBufferSource();
+      this.bgmSourceNode.buffer = this.bgmBuffer;
+      this.bgmSourceNode.loop = true;
+
+      this.bgmGain = this.ctx.createGain();
+      this.bgmGain.gain.setValueAtTime(this.bgmVolume, this.ctx.currentTime);
+
+      this.bgmSourceNode.connect(this.bgmGain);
+      this.bgmGain.connect(this.ctx.destination);
+      if (this.dest) this.bgmGain.connect(this.dest);
+
+      this.bgmSourceNode.start(0);
+    } catch (e) {
+      console.warn('BGM start warning:', e);
+    }
   }
 
   stopBGM() {
     try {
-      if (this.bgmElement) {
-        this.bgmElement.pause();
-        this.bgmElement.currentTime = 0;
+      if (this.bgmSourceNode) {
+        this.bgmSourceNode.stop();
+        this.bgmSourceNode.disconnect();
+        this.bgmSourceNode = null;
       }
     } catch (e) {}
   }
