@@ -19,6 +19,7 @@ let isRecording = false;
 let animFrameId = null;
 
 async function initMap() {
+  renderJourneyStopsUI();
   try {
     const res = await fetch('./india_districts.json');
     if (!res.ok) throw new Error('File not found');
@@ -230,6 +231,43 @@ function renderUILists() {
   });
 }
 
+// Journey Stops UI (Add, Rename, Reorder, Toggle Slow-Zoom Spotlight)
+function renderJourneyStopsUI() {
+  const container = document.getElementById('journeyStopsList');
+  if (!container || !window.journeyDirector) return;
+  container.innerHTML = '';
+
+  window.journeyDirector.stops.forEach((stop, idx) => {
+    const item = document.createElement('div');
+    item.style.cssText = 'display:flex; align-items:center; gap:4px; background:#0f172a; padding:4px 6px; border-radius:6px; border:1px solid #1e293b;';
+    item.innerHTML = `
+      <span style="font-size:10px; color:#64748b; width:14px;">${idx + 1}</span>
+      <input type="text" value="${stop.name}" style="flex:1; padding:3px 5px; font-size:11px; background:transparent; border:none; color:#f8fafc;">
+      <label title="Slow-Zoom Spotlight यहाँ लगाएं" style="font-size:11px; cursor:pointer; display:flex; align-items:center; gap:2px; color:${stop.spotlight ? '#fbbf24' : '#64748b'};">
+        <input type="checkbox" ${stop.spotlight ? 'checked' : ''}> 🎯
+      </label>
+      <button class="mini-btn j-up" style="padding:2px 5px;">↑</button>
+      <button class="mini-btn j-del" style="padding:2px 5px; color:#f87171;">×</button>
+    `;
+
+    item.querySelector('input[type="text"]').addEventListener('input', (e) => { stop.name = e.target.value; });
+    item.querySelector('input[type="checkbox"]').addEventListener('change', (e) => {
+      stop.spotlight = e.target.checked;
+      renderJourneyStopsUI();
+    });
+    item.querySelector('.j-up').addEventListener('click', () => {
+      window.journeyDirector.moveStop(idx, idx - 1);
+      renderJourneyStopsUI();
+    });
+    item.querySelector('.j-del').addEventListener('click', () => {
+      window.journeyDirector.removeStop(idx);
+      renderJourneyStopsUI();
+    });
+
+    container.appendChild(item);
+  });
+}
+
 function toggleDistrict(idx) {
   const d = stateDistricts[idx];
   if (!d) return;
@@ -279,11 +317,26 @@ function resetAll() {
   activeZoomIndex = -1;
   window.MapRenderer.resetCamera();
   if (window.overlayManager) window.overlayManager.showAllInstant();
+  if (window.journeyDirector) {
+    window.journeyDirector.stop();
+    window.journeyDirector.progress = 0;
+  }
 }
 
 function startAutoPlay(onCompleteCallback = null) {
   if (isPlaying) { stopAutoPlay(); return; }
   resetAll();
+
+  // If Journey Mode is checked, play Train/River Journey directly!
+  if (window.journeyDirector && window.journeyDirector.active) {
+    isPlaying = true;
+    document.getElementById('playBtn').textContent = '⏸ Pause';
+    window.journeyDirector.start(() => {
+      stopAutoPlay();
+      if (onCompleteCallback) onCompleteCallback();
+    });
+    return;
+  }
 
   const sceneOrder = document.getElementById('sceneOrderSelect').value;
   const delayMs = Math.max(200, parseFloat(document.getElementById('delayInput').value || 0.7) * 1000);
@@ -317,7 +370,6 @@ function startAutoPlay(onCompleteCallback = null) {
       });
     });
   } else {
-    // Default: Base regions reveal first, then zoom out & animate Rivers -> Railways -> Highways!
     window.overlayManager.resetAnimations();
     runBaseSequence(() => {
       setTimeout(() => {
@@ -334,6 +386,7 @@ function startAutoPlay(onCompleteCallback = null) {
 function stopAutoPlay() {
   isPlaying = false;
   clearInterval(playTimer);
+  if (window.journeyDirector) window.journeyDirector.stop();
   document.getElementById('playBtn').textContent = '▶ Auto Play';
 }
 
@@ -363,7 +416,7 @@ function startRenderLoop() {
 }
 
 async function exportVideo() {
-  if (isRecording || !stateDistricts.length) return;
+  if (isRecording) return;
   resetAll();
   isRecording = true;
 
@@ -385,7 +438,7 @@ async function exportVideo() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${currentGroup.replace(/\s+/g, '_')}_Scene_Reel.${ext}`;
+    a.download = `${currentGroup.replace(/\s+/g, '_')}_Journey_Reel.${ext}`;
     a.click();
     URL.revokeObjectURL(url);
 
@@ -402,7 +455,54 @@ async function exportVideo() {
   }, 600);
 }
 
-// Overlay Uploads & Controls
+// Journey Mode UI Bindings
+document.getElementById('chkJourneyMode').addEventListener('change', (e) => {
+  window.journeyDirector.active = e.target.checked;
+  if (e.target.checked) {
+    document.getElementById('stateTitleInput').value =
+      window.journeyDirector.mode === 'train' ? 'पटना → जौनपुर → दिल्ली रेल सफर' : 'गोमती नदी का सफर (पीलीभीत → जौनपुर)';
+  }
+});
+
+document.getElementById('journeyTypeSelect').addEventListener('change', (e) => {
+  const mode = e.target.value;
+  window.journeyDirector.loadPreset(mode);
+  window.journeyDirector.active = true;
+  document.getElementById('chkJourneyMode').checked = true;
+  document.getElementById('stateTitleInput').value =
+    mode === 'train' ? 'पटना → जौनपुर → दिल्ली रेल सफर' : 'गोमती नदी का सफर (पीलीभीत → जौनपुर)';
+  renderJourneyStopsUI();
+});
+
+document.getElementById('playJourneyBtn').addEventListener('click', () => {
+  window.journeyDirector.active = true;
+  document.getElementById('chkJourneyMode').checked = true;
+  startAutoPlay();
+});
+
+document.getElementById('addStopBtn').addEventListener('click', () => {
+  const name = document.getElementById('newStopName').value.trim();
+  const lon = parseFloat(document.getElementById('newStopLon').value);
+  const lat = parseFloat(document.getElementById('newStopLat').value);
+  if (!name || isNaN(lon) || isNaN(lat)) {
+    alert('कृपया स्थान का नाम, Longitude और Latitude भरें!');
+    return;
+  }
+  window.journeyDirector.addStop(name, lon, lat, true);
+  document.getElementById('newStopName').value = '';
+  document.getElementById('newStopLon').value = '';
+  document.getElementById('newStopLat').value = '';
+  renderJourneyStopsUI();
+});
+
+// Satellite & Overlay Bindings
+document.getElementById('chkSatellite').addEventListener('change', (e) => {
+  window.satelliteLayer.enabled = e.target.checked;
+});
+document.getElementById('satOpacityRange').addEventListener('input', (e) => {
+  window.satelliteLayer.opacity = parseFloat(e.target.value);
+});
+
 function bindOverlayUpload(inputId, type, labelId, prefix) {
   document.getElementById(inputId).addEventListener('change', (e) => {
     const file = e.target.files[0];
