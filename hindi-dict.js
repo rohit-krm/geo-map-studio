@@ -44,7 +44,24 @@ const HINDI_STATES = {
 };
 
 const HINDI_DISTRICTS = {
-  // ================= UTTAR PRADESH (All Census 2011 + Modern Spellings) =================
+  // ================= JAUNPUR TEHSILS & VIDHAN SABHA CONSTITUENCIES =================
+  "jaunpur": "जौनपुर",
+  "jaunpur sadar": "जौनपुर सदर",
+  "sadar": "सदर",
+  "machhlishahr": "मछलीशहर",
+  "machhali shahr": "मछलीशहर",
+  "machhalishahr": "मछलीशहर",
+  "shahganj": "शाहगंज",
+  "mariyahu": "मड़ियाहूं",
+  "mariahu": "मड़ियाहूं",
+  "badlapur": "बदलापुर",
+  "kerakat": "केराकत",
+  "malhani": "मल्हनी",
+  "mungra badshahpur": "मुंगरा बादशाहपुर",
+  "zafrabad": "जफराबाद",
+  "jafarabad": "जफराबाद",
+
+  // ================= UTTAR PRADESH DISTRICTS =================
   "agra": "आगरा",
   "aligarh": "अलीगढ़",
   "allahabad": "प्रयागराज",
@@ -97,7 +114,6 @@ const HINDI_DISTRICTS = {
   "hathras": "हाथरस",
   "mahamaya nagar": "हाथरस",
   "jalaun": "जालौन",
-  "jaunpur": "जौनपुर",
   "jhansi": "झांसी",
   "kannauj": "कन्नौज",
   "kanpur dehat": "कानपुर देहात",
@@ -245,154 +261,37 @@ const HINDI_DISTRICTS = {
   "supaul": "सुपौल",
   "vaishali": "वैशाली",
 
-  // ================= RAJASTHAN =================
-  "ajmer": "अजमेर",
-  "alwar": "अलवर",
-  "banswara": "बांसवाड़ा",
-  "baran": "बारां",
-  "barmer": "बाड़मेर",
-  "bharatpur": "भरतपुर",
-  "bhilwara": "भीलवाड़ा",
-  "bikaner": "बीकानेर",
-  "bundi": "बूंदी",
-  "chittorgarh": "चित्तौड़गढ़",
-  "churu": "चूरू",
-  "dausa": "दौसा",
-  "dholpur": "धौलपुर",
-  "dungarpur": "डूंगरपुर",
-  "hanumangarh": "हनुमानगढ़",
-  "jaipur": "जयपुर",
-  "jaisalmer": "जैसलमेर",
-  "jalore": "जालोर",
-  "jhalawar": "झालावाड़",
-  "jhunjhunu": "झुंझुनू",
-  "jodhpur": "जोधपुर",
-  "karauli": "करौली",
-  "kota": "कोटा",
-  "nagaur": "नागौर",
-  "pali": "पाली",
-  "rajsamand": "राजसमंद",
-  "sawai madhopur": "सवाई माधोपुर",
-  "sikar": "सीकर",
-  "sirohi": "सिरोही",
-  "ganganagar": "श्रीगंगानगर",
-  "sri ganganagar": "श्रीगंगानगर",
-  "tonk": "टोंक",
-  "udaipur": "उदयपुर",
-
-  // ================= UTTARAKHAND =================
-  "almora": "अल्मोड़ा",
-  "bageshwar": "बागेश्वर",
-  "chamoli": "चमोली",
-  "champawat": "चंपावत",
-  "dehradun": "देहरादून",
-  "haridwar": "हरिद्वार",
-  "hardwar": "हरिद्वार",
-  "nainital": "नैनीताल",
-  "pauri garhwal": "पौड़ी गढ़वाल",
-  "garhwal": "पौड़ी गढ़वाल",
-  "pithoragarh": "पिथौरागढ़",
-  "rudraprayag": "रुद्रप्रयाग",
-  "tehri garhwal": "टिहरी गढ़वाल",
-  "udham singh nagar": "उधम सिंह नगर",
+  // ================= RAJASTHAN, UTTARAKHAND, CHHATTISGARH, JHARKHAND & OTHERS =================
+  "ajmer": "अजमेर", "alwar": "अलवर", "banswara": "बांसवाड़ा", "baran": "बारां",
+  "barmer": "बाड़मेर", "bharatpur": "भरतपुर", "bhilwara": "भीलवाड़ा", "bikaner": "बीकानेर",
+  "bundi": "बूंदी", "chittorgarh": "चित्तौड़गढ़", "churu": "चूरू", "dausa": "दौसा",
+  "dholpur": "धौलपुर", "dungarpur": "डूंगरपुर", "hanumangarh": "हनुमानगढ़", "jaipur": "जयपुर",
+  "jaisalmer": "जैसलमेर", "jalore": "जालोर", "jhalawar": "झालावाड़", "jhunjhunu": "झुंझुनू",
+  "jodhpur": "जोधपुर", "karauli": "करौली", "kota": "कोटा", "nagaur": "नागौर",
+  "pali": "पाली", "rajsamand": "राजसमंद", "sawai madhopur": "सवाई माधोपुर", "sikar": "सीकर",
+  "sirohi": "सिरोही", "ganganagar": "श्रीगंगानगर", "sri ganganagar": "श्रीगंगानगर",
+  "tonk": "टोंक", "udaipur": "उदयपुर",
+  "almora": "अल्मोड़ा", "bageshwar": "बागेश्वर", "chamoli": "चमोली", "champawat": "चंपावत",
+  "dehradun": "देहरादून", "haridwar": "हरिद्वार", "hardwar": "हरिद्वार", "nainital": "नैनीताल",
+  "pauri garhwal": "पौड़ी गढ़वाल", "garhwal": "पौड़ी गढ़वाल", "pithoragarh": "पिथौरागढ़",
+  "rudraprayag": "रुद्रप्रयाग", "tehri garhwal": "टिहरी गढ़वाल", "udham singh nagar": "उधम सिंह नगर",
   "uttarkashi": "उत्तरकाशी",
-
-  // ================= CHHATTISGARH & JHARKHAND =================
-  "raipur": "रायपुर",
-  "bilaspur": "बिलासपुर",
-  "durg": "दुर्ग",
-  "korba": "कोरबा",
-  "raigarh": "रायगढ़",
-  "rajnandgaon": "राजनांदगांव",
-  "bastar": "बस्तर",
-  "surguja": "सरगुजा",
-  "dhamtari": "धमतरी",
-  "janjgir-champa": "जांजगीर-चांपा",
-  "kanker": "कांकेर",
-  "kawardha": "कवर्धा",
-  "kabirdham": "कबीरधाम",
-  "mahasamund": "महासमुंद",
-  "dantewada": "दंतेवाड़ा",
-  "jashpur": "जशपुर",
-  "koriya": "कोरिया",
-  "ranchi": "रांची",
-  "dhanbad": "धनबाद",
-  "bokaro": "बोकारो",
-  "deoghar": "देवघर",
-  "hazaribagh": "हजारीबाग",
-  "giridih": "गिरिडीह",
-  "palamu": "पलामू",
-  "dumka": "दुमका",
-  "jamtara": "जामताड़ा",
-  "ramgarh": "रामगढ़",
-  "purbi singhbhum": "पूर्वी सिंहभूम",
-  "pashchimi singhbhum": "पश्चिमी सिंहभूम",
-
-  // ================= MAHARASHTRA, GUJARAT, HARYANA, PUNJAB, DELHI =================
-  "mumbai": "मुंबई",
-  "mumbai suburban": "मुंबई उपनगर",
-  "pune": "पुणे",
-  "nagpur": "नागपुर",
-  "nashik": "नासिक",
-  "thane": "ठाणे",
-  "solapur": "सोलापुर",
-  "kolhapur": "कोल्हापुर",
-  "satara": "सतारा",
-  "sangli": "सांगली",
-  "ahmednagar": "अहमदनगर",
-  "amravati": "अमरावती",
-  "akola": "अकोला",
-  "jalgaon": "जलगांव",
-  "latur": "लातूर",
-  "nanded": "नांदेड़",
-  "ahmedabad": "अहमदाबाद",
-  "ahmadabad": "अहमदाबाद",
-  "surat": "सूरत",
-  "vadodara": "वडोदरा",
-  "rajkot": "राजकोट",
-  "bhavnagar": "भावनगर",
-  "jamnagar": "जामनगर",
-  "junagadh": "जूनागढ़",
-  "kachchh": "कच्छ",
-  "gandhinagar": "गांधीनगर",
-  "anand": "आनंद",
-  "bharuch": "भरूच",
-  "valsad": "वलसाड",
-  "gurugram": "गुरुग्राम",
-  "gurgaon": "गुरुग्राम",
-  "faridabad": "फरीदाबाद",
-  "panipat": "पानीपत",
-  "ambala": "अंबाला",
-  "karnal": "करनाल",
-  "hisar": "हिसार",
-  "rohtak": "रोहतक",
-  "sonipat": "सोनीपत",
-  "amritsar": "अमृतसर",
-  "ludhiana": "लुधियाना",
-  "jalandhar": "जालंधर",
-  "patiala": "पटियाला",
-  "bathinda": "बठिंडा",
-  "gurdaspur": "गुरदासपुर",
-  "new delhi": "नई दिल्ली",
-  "north delhi": "उत्तरी दिल्ली",
-  "south delhi": "दक्षिणी दिल्ली",
-  "east delhi": "पूर्वी दिल्ली",
-  "west delhi": "पश्चिमी दिल्ली",
-  "central delhi": "मध्य दिल्ली",
-  "north west delhi": "उत्तर पश्चिम दिल्ली",
-  "north east delhi": "उत्तर पूर्वी दिल्ली",
-  "south west delhi": "दक्षिण पश्चिम दिल्ली"
+  "raipur": "रायपुर", "bilaspur": "बिलासपुर", "durg": "दुर्ग", "korba": "कोरबा",
+  "raigarh": "रायगढ़", "rajnandgaon": "राजनांदगांव", "bastar": "बस्तर", "surguja": "सरगुजा",
+  "ranchi": "रांची", "dhanbad": "धनबाद", "bokaro": "बोकारो", "deoghar": "देवघर",
+  "hazaribagh": "हजारीबाग", "giridih": "गिरिडीह", "palamu": "पलामू", "dumka": "दुमका",
+  "mumbai": "मुंबई", "mumbai suburban": "मुंबई उपनगर", "pune": "पुणे", "nagpur": "नागपुर",
+  "nashik": "नासिक", "thane": "ठाणे", "ahmedabad": "अहमदाबाद", "surat": "सूरत",
+  "vadodara": "वडोदरा", "rajkot": "राजकोट", "gurugram": "गुरुग्राम", "gurgaon": "गुरुग्राम",
+  "faridabad": "फरीदाबाद", "amritsar": "अमृतसर", "ludhiana": "लुधियाना", "new delhi": "नई दिल्ली"
 };
 
-// Main Lookup + Intelligent Cleaner
 function transliterateToHindi(englishText) {
   if (!englishText) return "";
 
-  // 1. Exact lowercase normalized check
   const cleanFull = englishText.trim().toLowerCase().replace(/\s+/g, " ");
   if (HINDI_DISTRICTS[cleanFull]) return HINDI_DISTRICTS[cleanFull];
 
-  // 2. Remove parentheses like "Sant Ravidas Nagar (Bhadohi)" -> check both parts
   const noParens = cleanFull.replace(/\([^)]*\)/g, "").trim().replace(/\s+/g, " ");
   if (HINDI_DISTRICTS[noParens]) return HINDI_DISTRICTS[noParens];
 
@@ -402,7 +301,6 @@ function transliterateToHindi(englishText) {
     if (HINDI_DISTRICTS[inside]) return HINDI_DISTRICTS[inside];
   }
 
-  // 3. Fallback phonetic transliterator for remaining states/districts
   const words = noParens.split(" ");
   return words.map(word => {
     if (HINDI_DISTRICTS[word]) return HINDI_DISTRICTS[word];
