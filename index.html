@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Geo Map Studio v5 — 3D & Audio Reels Animator</title>
+  <title>Geo Map Studio — Pro Reels Map Animator</title>
   <script src="https://d3js.org/d3.v7.min.js"></script>
   <script src="https://unpkg.com/topojson-client@3"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@600;700;800&family=Inter:wght@500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@500;600;700;800&family=Inter:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -14,7 +14,7 @@
 <header>
   <div class="brand">🗺️ <span>GeoMap</span> Studio</div>
   <div class="header-actions">
-    <select id="stateSelect" title="राज्य चुनें">
+    <select id="stateSelect" title="राज्य या क्षेत्र चुनें">
       <option value="">Loading Map...</option>
     </select>
     <button id="toggleDrawerBtn" title="क्रम और सेटिंग्स खोलें">⚙️ सेटिंग / क्रम</button>
@@ -35,7 +35,7 @@
 
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-section">
-      <div class="sidebar-title">3D एनिमेशन और विजुअल स्टाइल</div>
+      <div class="sidebar-title">कैमरा मोशन और विजुअल सेटिंग्स</div>
       <div class="control-grid">
         <div class="control-item">
           <label>फ़्रेम साइज (Ratio)</label>
@@ -47,7 +47,18 @@
         </div>
         <div class="control-item">
           <label>स्पीड (Seconds / जिला)</label>
-          <input type="number" id="delayInput" value="0.75" min="0.25" max="8" step="0.05">
+          <input type="number" id="delayInput" value="0.7" min="0.2" max="8" step="0.05">
+        </div>
+
+        <div class="control-item full-span">
+          <label>कैमरा मोशन स्टाइल (Transition Motion)</label>
+          <select id="motionTypeSelect">
+            <option value="snappy" selected>⚡ Snappy Lock (तेज़ मूव → तुरंत स्टॉप)</option>
+            <option value="linear">📏 Linear Fixed (एकसमान सीधी चाल)</option>
+            <option value="smooth">🌊 Smooth Ease (मक्खन जैसा ग्लाइड)</option>
+            <option value="spring">🏀 Alive Spring (हल्का बाउंस)</option>
+            <option value="instant">✂️ Instant Cut (सीधा जंप)</option>
+          </select>
         </div>
 
         <div class="control-item">
@@ -98,7 +109,10 @@
     </div>
 
     <div class="sidebar-section">
-      <div class="sidebar-title">🔊 साउंड इफेक्ट्स और म्यूजिक (Auto Export)</div>
+      <div class="sidebar-title" style="display:flex; justify-content:space-between; align-items:center;">
+        <span>🔊 साउंड इफेक्ट्स और म्यूजिक</span>
+        <button id="testAudioBtn" style="padding:3px 8px; font-size:11px;">🔊 Test Audio</button>
+      </div>
       <div class="control-grid">
         <div class="control-item">
           <label>पॉप साउंड (SFX)</label>
@@ -112,16 +126,16 @@
         <div class="control-item">
           <label>कस्टम म्यूजिक (.mp3)</label>
           <label class="file-btn" style="padding:5px 8px; font-size:12px; width:100%;">
-            🎵 <span id="bgmNameLabel">BGM चुनें (Optional)</span>
+            🎵 <span id="bgmNameLabel">BGM चुनें</span>
             <input type="file" id="bgmUpload" accept="audio/*" hidden>
           </label>
         </div>
         <div class="control-item full-span">
           <label style="display:flex; justify-content:space-between;">
             <span>बैकग्राउंड म्यूजिक वॉल्यूम</span>
-            <strong id="bgmVolLabel" style="color:#60a5fa;">35%</strong>
+            <strong id="bgmVolLabel" style="color:#60a5fa;">45%</strong>
           </label>
-          <input type="range" id="bgmVolRange" min="0" max="1" step="0.05" value="0.35">
+          <input type="range" id="bgmVolRange" min="0" max="1" step="0.05" value="0.45">
         </div>
       </div>
     </div>
@@ -138,7 +152,7 @@
     </div>
 
     <div class="list-header">
-      <span>जिलों का क्रम व हिंदी नाम</span>
+      <span>क्रम व हिंदी नाम</span>
       <span id="distCount">0</span>
     </div>
     <div class="district-list" id="districtList"></div>
