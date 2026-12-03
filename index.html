@@ -3,29 +3,32 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Geo Map Studio — Multi-Layer & Journey Animator</title>
+  <title>GeoMap Studio Pro — 4-in-1 Reels Animator</title>
   <script src="https://d3js.org/d3.v7.min.js"></script>
   <script src="https://unpkg.com/topojson-client@3"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@500;600;700;800&family=Inter:wght@500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@500;600;700;800&family=Inter:wght@500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
 
 <header>
   <div class="brand">🗺️ <span>GeoMap</span> Studio</div>
+
+  <!-- 4 Dedicated Studio Tabs -->
+  <nav class="studio-tabs" id="studioTabs">
+    <button class="tab-btn active" data-tab="regions">🗺️ Regions Map</button>
+    <button class="tab-btn" data-tab="railway">🚆 Railway</button>
+    <button class="tab-btn" data-tab="river">🌊 River</button>
+    <button class="tab-btn" data-tab="highway">🛣️ Highway</button>
+  </nav>
+
   <div class="header-actions">
-    <select id="stateSelect" title="राज्य या क्षेत्र चुनें">
-      <option value="">Loading Map...</option>
-    </select>
-    <button id="toggleDrawerBtn" title="क्रम और सेटिंग्स खोलें">⚙️ सेटिंग / क्रम</button>
-    <label class="file-btn" title="बेस मैप JSON लोड करें">
-      📂 Base JSON
-      <input type="file" id="jsonUpload" accept=".json,.geojson,.topojson" hidden>
-    </label>
+    <button id="toggleDrawerBtn" title="कंट्रोल पैनल खोलें/बंद करें">⚙️ Controls</button>
   </div>
 </header>
 
 <div class="workspace">
+  <!-- Main Video Canvas Stage -->
   <div class="stage">
     <div class="rec-badge" id="recBadge"><div class="rec-dot"></div> वीडियो रिकॉर्ड हो रहा है...</div>
     <div class="canvas-wrapper">
@@ -33,191 +36,179 @@
     </div>
   </div>
 
+  <!-- Clean Context-Aware Sidebar -->
   <aside class="sidebar" id="sidebar">
-    <!-- 1. NEW: Journey / Route Storyteller Mode (Train & River with Editable Stops) -->
-    <div class="sidebar-section" style="border: 1px solid #3b82f6; background: #131d33;">
-      <div class="sidebar-title" style="display:flex; justify-content:space-between; align-items:center; color:#60a5fa;">
-        <span>🚆🌊 सफर मोड (Train / River Journey)</span>
-        <label style="font-size:11px; display:flex; align-items:center; gap:4px; cursor:pointer; color:#f8fafc;">
-          <input type="checkbox" id="chkJourneyMode"> Enable
-        </label>
-      </div>
 
-      <div class="control-grid">
-        <div class="control-item">
-          <label>सफर का प्रकार</label>
-          <select id="journeyTypeSelect">
-            <option value="train" selected>🚆 ट्रेन रूट (Patna → Jaunpur → Delhi)</option>
-            <option value="river">🌊 नदी सफर (गोमती नदी उद्गम → जौनपुर)</option>
-          </select>
-        </div>
-        <div class="control-item" style="display:flex; align-items:flex-end;">
-          <button id="playJourneyBtn" class="primary" style="width:100%;">▶ Start Journey</button>
-        </div>
-      </div>
-
-      <!-- Add / Edit Stop Points -->
-      <div style="margin-top:8px; display:flex; flex-direction:column; gap:5px;">
-        <label style="font-size:11px; color:#94a3b8;">नया स्टॉप जोड़ें (नाम, Lon, Lat):</label>
-        <div style="display:grid; grid-template-columns: 1.4fr 0.8fr 0.8fr auto; gap:4px;">
-          <input type="text" id="newStopName" placeholder="जैसे: खेतासराय" style="padding:5px; font-size:11px;">
-          <input type="number" id="newStopLon" placeholder="Lon (82.68)" step="0.0001" style="padding:5px; font-size:11px;">
-          <input type="number" id="newStopLat" placeholder="Lat (25.74)" step="0.0001" style="padding:5px; font-size:11px;">
-          <button id="addStopBtn" style="padding:5px 8px; font-size:12px;">+</button>
-        </div>
-        <div style="font-size:10px; color:#94a3b8;">💡 जिन स्टॉप पर 🎯 (Zoom) टिक रहेगा, वहाँ कैमरा स्लो-ज़ूम करेगा!</div>
-        <div id="journeyStopsList" style="max-height:140px; overflow-y:auto; display:flex; flex-direction:column; gap:4px; margin-top:4px;"></div>
-      </div>
-    </div>
-
-    <!-- 2. Real Satellite Imagery & Overlays -->
+    <!-- ================= COMMON TOP BAR (Ratio & Title) ================= -->
     <div class="sidebar-section">
-      <div class="sidebar-title" style="display:flex; justify-content:space-between; align-items:center;">
-        <span>🛰️ सैटेलाइट व्यू और ओवरले लेयर्स</span>
-        <button id="playOverlaysBtn" style="padding:3px 8px; font-size:11px;">▶ Preview Lines</button>
-      </div>
-      <div style="display:flex; flex-direction:column; gap:6px;">
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; background:#192236; padding:6px 8px; border-radius:8px;">
-          <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
-            <input type="checkbox" id="chkSatellite"> 🛰️ <span>Real Satellite Map</span>
-          </label>
-          <input type="range" id="satOpacityRange" min="0.2" max="1" step="0.05" value="0.85" style="width:80px;" title="Satellite Opacity">
-        </div>
-
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; background:#192236; padding:6px 8px; border-radius:8px;">
-          <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
-            <input type="checkbox" id="chkRiver" checked> 🌊 <span id="lblRiver">नदी मार्ग (0)</span>
-          </label>
-          <label class="file-btn" style="padding:4px 8px; font-size:11px;">+ GeoJSON<input type="file" id="upRiver" accept=".json,.geojson,.topojson" hidden></label>
-        </div>
-
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; background:#192236; padding:6px 8px; border-radius:8px;">
-          <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
-            <input type="checkbox" id="chkRail" checked> 🚆 <span id="lblRail">रेलमार्ग (0)</span>
-          </label>
-          <label class="file-btn" style="padding:4px 8px; font-size:11px;">+ GeoJSON<input type="file" id="upRail" accept=".json,.geojson,.topojson" hidden></label>
-        </div>
-
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; background:#192236; padding:6px 8px; border-radius:8px;">
-          <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
-            <input type="checkbox" id="chkHighway" checked> 🛣️ <span id="lblHighway">हाईवे मार्ग (0)</span>
-          </label>
-          <label class="file-btn" style="padding:4px 8px; font-size:11px;">+ GeoJSON<input type="file" id="upHighway" accept=".json,.geojson,.topojson" hidden></label>
-        </div>
-
-        <div class="control-item">
-          <label>सीन एनिमेशन क्रम (Scene Order)</label>
-          <select id="sceneOrderSelect">
-            <option value="base-then-lines" selected>पहले क्षेत्र खुलें → फिर नदी/रेल/हाईवे चलें</option>
-            <option value="lines-first">पहले नक्शे पर नदी/रेल/हाईवे → फिर क्षेत्र</option>
-            <option value="lines-only">केवल नदी/रेल/हाईवे एनिमेशन (Base Outline पर)</option>
-          </select>
-        </div>
-      </div>
-    </div>
-
-    <!-- 3. Camera Motion & Visual Settings -->
-    <div class="sidebar-section">
-      <div class="sidebar-title">कैमरा मोशन और विजुअल सेटिंग्स</div>
       <div class="control-grid">
         <div class="control-item">
           <label>फ़्रेम साइज (Ratio)</label>
           <select id="aspectSelect">
             <option value="9:16" selected>9:16 (Reels / Shorts)</option>
             <option value="16:9">16:9 (YouTube HD)</option>
-            <option value="1:1">1:1 (Instagram Square)</option>
+            <option value="1:1">1:1 (Square)</option>
           </select>
         </div>
         <div class="control-item">
-          <label>स्पीड (Seconds / हिस्सा)</label>
-          <input type="number" id="delayInput" value="0.7" min="0.2" max="8" step="0.05">
+          <label>सुपर ज़ूम (Super Zoom)</label>
+          <select id="zoomPowerSelect">
+            <option value="1.0">1.0x (No Zoom)</option>
+            <option value="1.8">1.8x (Medium)</option>
+            <option value="2.5" selected>2.5x (Deep Focus)</option>
+            <option value="3.5">3.5x (Super Zoom)</option>
+            <option value="4.8">4.8x (Ultra Satellite)</option>
+          </select>
         </div>
-
         <div class="control-item full-span">
-          <label>कैमरा मोशन स्टाइल (Transition Motion)</label>
-          <select id="motionTypeSelect">
-            <option value="snappy" selected>⚡ Snappy Lock (तेज़ मूव → तुरंत स्टॉप)</option>
-            <option value="linear">📏 Linear Fixed (एकसमान सीधी चाल)</option>
-            <option value="smooth">🌊 Smooth Ease (मक्खन जैसा ग्लाइड)</option>
-            <option value="spring">🏀 Alive Spring (हल्का बाउंस)</option>
-            <option value="instant">✂️ Instant Cut (सीधा जंप)</option>
-          </select>
+          <label>वीडियो हेडिंग (Top Title)</label>
+          <input type="text" id="mainTitleInput" value="उत्तर प्रदेश के जिले" placeholder="यहाँ हिंदी शीर्षक लिखें">
         </div>
+      </div>
+    </div>
 
-        <div class="control-item">
-          <label>3D कीबोर्ड पॉप (Uplift)</label>
-          <select id="upliftSelect">
-            <option value="on" selected>ON (उभरकर नीचे बैठेगा)</option>
-            <option value="off">OFF (सामान्य 2D)</option>
-          </select>
-        </div>
-        <div class="control-item">
-          <label>मैप व्यू / टेक्स्चर</label>
-          <select id="mapSurfaceSelect">
-            <option value="flat" selected>Clean Vector (Default)</option>
-            <option value="3d-tilt">2.5D Isometric Tilt</option>
-            <option value="terrain">Satellite / Terrain Relief</option>
-            <option value="outline-only">Transparent Outline (For Satellite)</option>
-          </select>
-        </div>
-
-        <div class="control-item full-span">
-          <label style="display:flex; justify-content:space-between;">
-            <span>कैमरा ज़ूम लिमिट (Zoom Power)</span>
-            <strong id="zoomValLabel" style="color:#60a5fa;">1.9x</strong>
+    <!-- ================= TAB 1 PANEL: PURE REGIONS MAP ================= -->
+    <div class="tab-panel active" id="panel-regions">
+      <div class="sidebar-section">
+        <div class="sidebar-title" style="display:flex; justify-content:space-between; align-items:center;">
+          <span>🗺️ राज्य / क्षेत्र और मैप डेटा</span>
+          <label class="file-btn" style="padding:4px 8px; font-size:11px;">
+            📂 Upload JSON
+            <input type="file" id="jsonUpload" accept=".json,.geojson,.topojson" hidden>
           </label>
-          <input type="range" id="zoomRange" min="1.0" max="3.2" step="0.1" value="1.9">
+        </div>
+        <div class="control-grid">
+          <div class="control-item full-span">
+            <label>क्षेत्र चुनें (State / District)</label>
+            <select id="stateSelect"><option value="">Loading Map...</option></select>
+          </div>
+          <div class="control-item">
+            <label>स्पीड (Seconds / हिस्सा)</label>
+            <input type="number" id="delayInput" value="0.65" min="0.15" max="8" step="0.05">
+          </div>
+          <div class="control-item">
+            <label>कैमरा मोशन स्टाइल</label>
+            <select id="motionTypeSelect">
+              <option value="snappy" selected>⚡ Snappy Lock</option>
+              <option value="linear">📏 Linear Fixed</option>
+              <option value="smooth">🌊 Smooth Ease</option>
+              <option value="spring">🏀 Alive Spring</option>
+              <option value="instant">✂️ Instant Cut</option>
+            </select>
+          </div>
+          <div class="control-item">
+            <label>3D पॉप (Uplift)</label>
+            <select id="upliftSelect">
+              <option value="on" selected>ON (3D Key-Cap)</option>
+              <option value="off">OFF (Flat 2D)</option>
+            </select>
+          </div>
+          <div class="control-item">
+            <label>मैप थीम / व्यू</label>
+            <select id="themeSelect">
+              <option value="dark" selected>Deep Slate Dark</option>
+              <option value="light">Clean Atlas Light</option>
+              <option value="cream">Warm Map Cream</option>
+              <option value="terrain">Terrain Relief</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="sidebar-title">स्मार्ट क्रम (Direction Path)</div>
+        <div class="sort-bar">
+          <button class="sort-btn primary" data-sort="smart-west" style="grid-column: span 2;">🧭 पास-पास (पश्चिम से पूर्व)</button>
+          <button class="sort-btn" data-sort="smart-north">🧭 उत्तर से दक्षिण</button>
+          <button class="sort-btn" data-sort="smart-east">🧭 पूर्व से पश्चिम</button>
+          <button class="sort-btn" data-sort="west-east">⬅️ सीधी रेखा (W→E)</button>
+          <button class="sort-btn" data-sort="alpha">🔤 A-Z क्रम</button>
+        </div>
+      </div>
+
+      <div class="list-header">
+        <span>क्रम व हिंदी नाम</span>
+        <span id="distCount">0</span>
+      </div>
+      <div class="district-list" id="districtList"></div>
+    </div>
+
+    <!-- ================= TAB 2, 3, 4 SHARED ROUTE STUDIO PANEL ================= -->
+    <div class="tab-panel" id="panel-route">
+      <div class="sidebar-section">
+        <div class="sidebar-title" id="routePanelTitle">🚆 रेलवे ट्रैक और सैटेलाइट सेटिंग्स</div>
+        <div class="control-grid">
+          <div class="control-item full-span">
+            <label id="routeFileLabel">1. असली रूट लाइन अपलोड करें (Overpass GeoJSON)</label>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <label class="file-btn" style="flex:1; justify-content:center;">
+                📂 <span id="routeFileName">Upload Route .geojson</span>
+                <input type="file" id="routeGeoUpload" accept=".json,.geojson,.topojson" hidden>
+              </label>
+              <button id="loadPresetRouteBtn" style="padding:6px 10px; font-size:11px;" title="डेमो रूट लोड करें">✨ Demo</button>
+            </div>
+          </div>
+
+          <div class="control-item">
+            <label>वाहन / बहाव स्पीड</label>
+            <select id="routeSpeedSelect">
+              <option value="0.4">0.4x (Ultra Slow)</option>
+              <option value="0.7">0.7x (Peaceful)</option>
+              <option value="1.0" selected>1.0x (Normal)</option>
+              <option value="1.8">1.8x (Fast)</option>
+              <option value="3.0">3.0x (Super Fast)</option>
+            </select>
+          </div>
+
+          <div class="control-item">
+            <label>फ़ोकस ज़ूम व्यवहार</label>
+            <select id="focusZoomBehavior">
+              <option value="spotlight-zoom" selected>🎯 Spotlight पर Zoom + Slow</option>
+              <option value="follow-always">📹 लगातार साथ चले (Follow)</option>
+              <option value="full-map">🗺️ पूरा नक्शा स्थिर रखें</option>
+            </select>
+          </div>
+
+          <div class="control-item full-span" style="display:flex; justify-content:space-between; align-items:center; background:#192236; padding:7px 10px; border-radius:8px;">
+            <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:#f8fafc; cursor:pointer; margin:0;">
+              <input type="checkbox" id="chkRouteSatellite" checked> 🛰️ Real Satellite View
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:#cbd5e1; cursor:pointer; margin:0;">
+              <input type="checkbox" id="chkRouteBorder"> 🗺️ जिला/राज्य बॉर्डर
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- Editable Stop Points / Stations / Ghats -->
+      <div class="sidebar-section">
+        <div class="sidebar-title" style="display:flex; justify-content:space-between; align-items:center;">
+          <span id="stopsSectionTitle">📍 मुख्य स्टेशन / स्टॉप पॉइंट्स</span>
+          <span style="font-size:10px; color:#fbbf24;">🎯 = Slow Zoom</span>
         </div>
 
-        <div class="control-item">
-          <label>बैकग्राउंड थीम</label>
-          <select id="themeSelect">
-            <option value="dark" selected>Deep Slate Dark</option>
-            <option value="light">Clean Atlas Light</option>
-            <option value="cream">Warm Map Cream</option>
-          </select>
+        <div style="display:grid; grid-template-columns: 1.4fr 0.8fr 0.8fr auto; gap:4px; margin-bottom:6px;">
+          <input type="text" id="stopNameIn" placeholder="नाम (जैसे: जौनपुर)" style="padding:5px; font-size:11px;">
+          <input type="number" id="stopLonIn" placeholder="Lon" step="0.0001" style="padding:5px; font-size:11px;">
+          <input type="number" id="stopLatIn" placeholder="Lat" step="0.0001" style="padding:5px; font-size:11px;">
+          <button id="addRouteStopBtn" class="primary" style="padding:5px 9px;">+</button>
         </div>
-        <div class="control-item">
-          <label>फॉन्ट साइज़ (Text Size)</label>
-          <select id="fontScaleSelect">
-            <option value="small">Compact (0.85x)</option>
-            <option value="normal" selected>Standard (1.0x)</option>
-            <option value="large">Bold (1.15x)</option>
-          </select>
-        </div>
-        <div class="control-item full-span">
-          <label>मुख्य शीर्षक (हिंदी हेडिंग)</label>
-          <input type="text" id="stateTitleInput" placeholder="जैसे: जौनपुर के विधानसभा क्षेत्र">
-        </div>
+
+        <div id="routeStopsList" class="district-list" style="max-height:240px;"></div>
       </div>
     </div>
 
-    <div class="sidebar-section">
-      <div class="sidebar-title">स्मार्ट क्रम (पास-पास चलें)</div>
-      <div class="sort-bar">
-        <button class="sort-btn primary" data-sort="smart-west" style="grid-column: span 2;">🧭 पास-पास (पश्चिम से पूर्व Smooth Path)</button>
-        <button class="sort-btn" data-sort="smart-north">🧭 पास-पास (उत्तर से दक्षिण)</button>
-        <button class="sort-btn" data-sort="smart-east">🧭 पास-पास (पूर्व से पश्चिम)</button>
-        <button class="sort-btn" data-sort="west-east">⬅️ सीधी रेखा (W → E)</button>
-        <button class="sort-btn" data-sort="alpha">🔤 A-Z क्रम</button>
-      </div>
-    </div>
-
-    <div class="list-header">
-      <span>क्रम व हिंदी नाम</span>
-      <span id="distCount">0</span>
-    </div>
-    <div class="district-list" id="districtList"></div>
   </aside>
 </div>
 
+<!-- Bottom Playback & Export Bar -->
 <div class="bottom-dock">
   <div class="chips-bar" id="chipsBar"></div>
   <div class="playback-bar">
     <div class="playback-group">
-      <button id="playBtn" class="primary">▶ Auto Play</button>
-      <button id="nextBtn">⏭ अगला हिस्सा</button>
-      <button id="resetBtn">↺ रीसेट</button>
+      <button id="playBtn" class="primary">▶ Play</button>
+      <button id="nextBtn">⏭ Next</button>
+      <button id="resetBtn">↺ Reset</button>
     </div>
     <div class="playback-group">
       <button id="exportBtn" class="success">🎬 Export Video</button>
@@ -226,11 +217,9 @@
 </div>
 
 <script src="hindi-dict.js"></script>
-<script src="audio-fx.js"></script>
 <script src="satellite-fx.js"></script>
-<script src="journey-mode.js"></script>
-<script src="overlays.js"></script>
-<script src="renderer.js"></script>
+<script src="route-engine.js"></script>
+<script src="regions-renderer.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
