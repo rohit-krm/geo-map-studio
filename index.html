@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Geo Map Studio — Pro Reels Map Animator</title>
+  <title>Geo Map Studio — Multi-Layer Reels Animator</title>
   <script src="https://d3js.org/d3.v7.min.js"></script>
   <script src="https://unpkg.com/topojson-client@3"></script>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@500;600;700;800&family=Inter:wght@500;600;700&display=swap" rel="stylesheet">
@@ -18,8 +18,8 @@
       <option value="">Loading Map...</option>
     </select>
     <button id="toggleDrawerBtn" title="क्रम और सेटिंग्स खोलें">⚙️ सेटिंग / क्रम</button>
-    <label class="file-btn" title="कस्टम JSON लोड करें">
-      📂 JSON
+    <label class="file-btn" title="बेस मैप JSON लोड करें">
+      📂 Base JSON
       <input type="file" id="jsonUpload" accept=".json,.geojson,.topojson" hidden>
     </label>
   </div>
@@ -27,13 +27,52 @@
 
 <div class="workspace">
   <div class="stage">
-    <div class="rec-badge" id="recBadge"><div class="rec-dot"></div> वीडियो + ऑडियो रिकॉर्ड हो रहा है...</div>
+    <div class="rec-badge" id="recBadge"><div class="rec-dot"></div> वीडियो रिकॉर्ड हो रहा है...</div>
     <div class="canvas-wrapper">
       <canvas id="mapCanvas" width="1080" height="1920"></canvas>
     </div>
   </div>
 
   <aside class="sidebar" id="sidebar">
+    <!-- NEW: Multi-Layer Overlays (Rivers, Railways, Highways) -->
+    <div class="sidebar-section">
+      <div class="sidebar-title" style="display:flex; justify-content:space-between; align-items:center;">
+        <span>🛣️ ओवरले लेयर्स (नदी / रेल / हाईवे)</span>
+        <button id="playOverlaysBtn" style="padding:3px 8px; font-size:11px;">▶ Preview Lines</button>
+      </div>
+      <div style="display:flex; flex-direction:column; gap:6px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; background:#192236; padding:6px 8px; border-radius:8px;">
+          <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
+            <input type="checkbox" id="chkRiver" checked> 🌊 <span id="lblRiver">नदी मार्ग (0)</span>
+          </label>
+          <label class="file-btn" style="padding:4px 8px; font-size:11px;">+ GeoJSON<input type="file" id="upRiver" accept=".json,.geojson,.topojson" hidden></label>
+        </div>
+
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; background:#192236; padding:6px 8px; border-radius:8px;">
+          <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
+            <input type="checkbox" id="chkRail" checked> 🚆 <span id="lblRail">रेलमार्ग (0)</span>
+          </label>
+          <label class="file-btn" style="padding:4px 8px; font-size:11px;">+ GeoJSON<input type="file" id="upRail" accept=".json,.geojson,.topojson" hidden></label>
+        </div>
+
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; background:#192236; padding:6px 8px; border-radius:8px;">
+          <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
+            <input type="checkbox" id="chkHighway" checked> 🛣️ <span id="lblHighway">हाईवे मार्ग (0)</span>
+          </label>
+          <label class="file-btn" style="padding:4px 8px; font-size:11px;">+ GeoJSON<input type="file" id="upHighway" accept=".json,.geojson,.topojson" hidden></label>
+        </div>
+
+        <div class="control-item">
+          <label>सीन एनिमेशन क्रम (Scene Order)</label>
+          <select id="sceneOrderSelect">
+            <option value="base-then-lines" selected>पहले क्षेत्र खुलें → फिर नदी/रेल/हाईवे चलें</option>
+            <option value="lines-first">पहले नक्शे पर नदी/रेल/हाईवे → फिर क्षेत्र</option>
+            <option value="lines-only">केवल नदी/रेल/हाईवे एनिमेशन (Base Outline पर)</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
     <div class="sidebar-section">
       <div class="sidebar-title">कैमरा मोशन और विजुअल सेटिंग्स</div>
       <div class="control-grid">
@@ -46,7 +85,7 @@
           </select>
         </div>
         <div class="control-item">
-          <label>स्पीड (Seconds / जिला)</label>
+          <label>स्पीड (Seconds / हिस्सा)</label>
           <input type="number" id="delayInput" value="0.7" min="0.2" max="8" step="0.05">
         </div>
 
@@ -103,39 +142,7 @@
         </div>
         <div class="control-item full-span">
           <label>मुख्य शीर्षक (हिंदी हेडिंग)</label>
-          <input type="text" id="stateTitleInput" placeholder="जैसे: उत्तर प्रदेश के जिले">
-        </div>
-      </div>
-    </div>
-
-    <div class="sidebar-section">
-      <div class="sidebar-title" style="display:flex; justify-content:space-between; align-items:center;">
-        <span>🔊 साउंड इफेक्ट्स और म्यूजिक</span>
-        <button id="testAudioBtn" style="padding:3px 8px; font-size:11px;">🔊 Test Audio</button>
-      </div>
-      <div class="control-grid">
-        <div class="control-item">
-          <label>पॉप साउंड (SFX)</label>
-          <select id="sfxStyleSelect">
-            <option value="pop" selected>Bubble Pop + Whoosh</option>
-            <option value="blip">Musical Chime (टोन)</option>
-            <option value="typewriter">Key Click (कीबोर्ड)</option>
-            <option value="off">Mute (साउंड बंद)</option>
-          </select>
-        </div>
-        <div class="control-item">
-          <label>कस्टम म्यूजिक (.mp3)</label>
-          <label class="file-btn" style="padding:5px 8px; font-size:12px; width:100%;">
-            🎵 <span id="bgmNameLabel">BGM चुनें</span>
-            <input type="file" id="bgmUpload" accept="audio/*" hidden>
-          </label>
-        </div>
-        <div class="control-item full-span">
-          <label style="display:flex; justify-content:space-between;">
-            <span>बैकग्राउंड म्यूजिक वॉल्यूम</span>
-            <strong id="bgmVolLabel" style="color:#60a5fa;">45%</strong>
-          </label>
-          <input type="range" id="bgmVolRange" min="0" max="1" step="0.05" value="0.45">
+          <input type="text" id="stateTitleInput" placeholder="जैसे: जौनपुर के विधानसभा क्षेत्र">
         </div>
       </div>
     </div>
@@ -164,7 +171,7 @@
   <div class="playback-bar">
     <div class="playback-group">
       <button id="playBtn" class="primary">▶ Auto Play</button>
-      <button id="nextBtn">⏭ अगला जिला</button>
+      <button id="nextBtn">⏭ अगला हिस्सा</button>
       <button id="resetBtn">↺ रीसेट</button>
     </div>
     <div class="playback-group">
@@ -175,6 +182,8 @@
 
 <script src="hindi-dict.js"></script>
 <script src="audio-fx.js"></script>
+<script src="overlays.js"></script>
+<script src="renderer.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
